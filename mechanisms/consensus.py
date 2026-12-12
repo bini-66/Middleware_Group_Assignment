@@ -16,6 +16,8 @@ Use node.detector.is_alive(peer) / on_down callbacks for failure info, and
 node.peers.call(peer, "RequestVote", ...) to talk to other nodes.
 Replication asks you "am I leader?" before accepting client writes.
 """
+import threading
+
 from middleware import config
 from middleware import node_pb2 as pb
 
@@ -23,24 +25,46 @@ from middleware import node_pb2 as pb
 class Consensus:
     def __init__(self, node):
         self.node = node
-        self.term = 1
-        self.leader_id = min(config.NODES)      # PLACEHOLDER: static leader
+        self.term = 0
+        self.leader_id = None
+        self._voted_for = None
+        self._lock = threading.Lock()
 
     def start(self):
-        self.node.log.info("consensus: PLACEHOLDER static leader = %s", self.leader_id)
+        self.node.log.info("consensus ready to recieve votes")
 
     def stop(self):
         pass
 
     def is_leader(self):
-        return self.node.id == self.leader_id
+        return self.role == "leader"
 
     @property
     def role(self):
-        return "leader" if self.is_leader() else "follower"
+        return "follower"
 
     def handle_request_vote(self, req, sender):
-        return pb.VoteReply(term=self.term, vote_granted=False)      # TODO Role 2
+        with self._lock:
+            if sender not in self.node.peer_ids or sender != req.candidate_id:
+                return pb.VoteReply(term=self.term, vote_granted=False)
+            if req.term <= 0 or req.term < self.term:
+                return pb.VoteReply(term=self.term, vote_granted=False)
+
+            if req.term > self.term:
+                self.term = req.term
+                self.leader_id = None
+                self._voted_for = None
+
+            empty_logs = (
+                self.node.replication.last_index == 0
+                and req.last_log_index == 0
+                and req.last_log_term == 0
+            )
+            grant = empty_logs and self._voted_for in (None, sender)
+            if grant:
+                self._voted_for = sender
+            return pb.VoteReply(term=self.term, vote_granted=grant)
 
     def handle_append_entries(self, req, sender):
-        return pb.AppendReply(term=self.term, success=False, match_index=0)  # TODO Role 2
+        with self._lock:
+            return pb.AppendReply(term=self.term, success=False, match_index=0)
