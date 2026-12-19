@@ -1,4 +1,7 @@
+import logging
+import tempfile
 import unittest
+
 from types import SimpleNamespace
 
 from mechanisms.consensus import Consensus
@@ -6,50 +9,264 @@ from middleware import node_pb2 as pb
 
 
 class VoteTest(unittest.TestCase):
+
     def setUp(self):
+
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+        self.addCleanup(self.temp_dir.cleanup)
+
+        self.log_info = (0, 0) #mock local info; below: mock node
+
         self.node = SimpleNamespace(
+            id="node1",
             peer_ids=["node2", "node3"],
-            replication=SimpleNamespace(last_index=0),
+            data_dir=self.temp_dir.name,
+            log=logging.getLogger("test_consensus"),
+            replication=SimpleNamespace(
+                last_log_info=lambda: self.log_info
+            )
         )
+
         self.consensus = Consensus(self.node)
 
-    def vote(self, candidate, term, *, sender=None, index=0, log_term=0):
+    def vote(
+        self,
+        candidate,
+        term,
+        *,
+        sender=None,
+        index=0,
+        log_term=0
+    ):
+
         request = pb.VoteRequest(
             term=term,
             candidate_id=candidate,
             last_log_index=index,
-            last_log_term=log_term,
-        )
-        return self.consensus.handle_request_vote(
-            request, candidate if sender is None else sender
+            last_log_term=log_term
         )
 
-    def test_starts_as_follower_with_no_leader(self):
-        self.assertEqual(self.consensus.role, "follower")
+        return self.consensus.handle_request_vote(
+            request,
+            candidate if sender is None else sender
+        )
+
+    # Test 1
+    def test_starts_as_follower(self):
+
+        self.assertEqual(
+            self.consensus.role,
+            "follower"
+        )
+
         self.assertIsNone(self.consensus.leader_id)
         self.assertFalse(self.consensus.is_leader())
-
-    def test_same_candidate_can_retry_but_second_candidate_is_denied(self):
-        self.assertTrue(self.vote("node2", 1).vote_granted)
-        self.assertTrue(self.vote("node2", 1).vote_granted)
-        self.assertFalse(self.vote("node3", 1).vote_granted)
-
-    def test_new_term_allows_new_vote_and_old_term_is_rejected(self):
-        self.assertTrue(self.vote("node2", 1).vote_granted)
-        self.assertTrue(self.vote("node3", 2).vote_granted)
-        reply = self.vote("node2", 1)
-        self.assertFalse(reply.vote_granted)
-        self.assertEqual(reply.term, 2)
-
-    def test_invalid_sender_cannot_advance_term(self):
-        self.assertFalse(self.vote("node2", 5, sender="node3").vote_granted)
-        self.assertFalse(self.vote("unknown", 5).vote_granted)
         self.assertEqual(self.consensus.term, 0)
 
-    def test_nonempty_logs_are_outside_day_one_scope(self):
-        self.assertFalse(self.vote("node2", 1, index=1, log_term=1).vote_granted)
-        self.node.replication.last_index = 1
-        self.assertFalse(self.vote("node2", 1).vote_granted)
+    # Test 2
+    def test_first_vote_is_granted(self):
+
+        reply = self.vote("node2", 1)
+
+        self.assertTrue(reply.vote_granted)
+
+        self.assertEqual(
+            self.consensus._voted_for,
+            "node2"
+        )
+
+    # Test 3
+    def test_same_candidate_can_retry(self):
+
+        self.assertTrue(
+            self.vote("node2", 1).vote_granted
+        )
+
+        self.assertTrue(
+            self.vote("node2", 1).vote_granted
+        )
+
+    # Test 4
+    def test_cannot_vote_twice_in_same_term(self):
+
+        self.assertTrue(
+            self.vote("node2", 1).vote_granted
+        )
+
+        self.assertFalse(
+            self.vote("node3", 1).vote_granted
+        )
+
+    # Test 5
+    def test_higher_term_allows_new_vote(self):
+
+        self.assertTrue(
+            self.vote("node2", 1).vote_granted
+        )
+
+        self.assertTrue(
+            self.vote("node3", 2).vote_granted
+        )
+
+        self.assertEqual(self.consensus.term, 2)
+
+    # Test 6
+    def test_old_term_is_rejected(self):
+
+        self.vote("node2", 3)
+
+        reply = self.vote("node3", 2)
+
+        self.assertFalse(reply.vote_granted)
+        self.assertEqual(reply.term, 3)
+
+    # Test 7
+    def test_invalid_sender_is_rejected(self):
+
+        reply = self.vote(
+            "node2",
+            5,
+            sender="node3"
+        )
+
+        self.assertFalse(reply.vote_granted)
+        self.assertEqual(self.consensus.term, 0)
+
+    # Test 8
+    def test_unknown_node_is_rejected(self):
+
+        reply = self.vote("unknown", 3)
+
+        self.assertFalse(reply.vote_granted)
+        self.assertEqual(self.consensus.term, 0)
+
+    # Test 9
+    def test_outdated_log_is_rejected(self):
+
+        self.log_info = (2, 5)
+
+        reply = self.vote(
+            "node2",
+            3,
+            index=4,
+            log_term=2
+        )
+
+        self.assertFalse(reply.vote_granted)
+
+    # Test 10
+    def test_newer_log_is_accepted(self):
+
+        self.log_info = (2, 5)
+
+        reply = self.vote(
+            "node2",
+            4,
+            index=2,
+            log_term=3
+        )
+
+        self.assertTrue(reply.vote_granted)
+
+    # Test 11
+    def test_equal_log_is_accepted(self):
+
+        self.log_info = (2, 5)
+
+        reply = self.vote(
+            "node2",
+            3,
+            index=5,
+            log_term=2
+        )
+
+        self.assertTrue(reply.vote_granted)
+
+    # Test 12
+    def test_longer_but_older_log_is_rejected(self):
+
+        self.log_info = (3, 5)
+
+        reply = self.vote(
+            "node2",
+            4,
+            index=10,
+            log_term=2
+        )
+
+        self.assertFalse(reply.vote_granted)
+
+    # Test 13
+    def test_vote_survives_restart(self):
+
+        self.vote("node2", 3)
+
+        # Simulate a restart using the same storage
+        self.consensus = Consensus(self.node)
+
+        self.assertEqual(self.consensus.term, 3)
+
+        self.assertEqual(
+            self.consensus._voted_for,
+            "node2"
+        )
+
+        self.assertFalse(
+            self.vote("node3", 3).vote_granted
+        )
+
+    # Test 14
+    def test_higher_term_causes_step_down(self):
+
+        self.consensus._role = "leader"
+        self.consensus.term = 2
+        self.consensus.leader_id = "node1"
+
+        self.vote("node2", 3)
+
+        self.assertEqual(
+            self.consensus.role,
+            "follower"
+        )
+
+        self.assertEqual(self.consensus.term, 3)
+        self.assertIsNone(self.consensus.leader_id)
+
+    # Test 15
+    def test_same_term_preserves_vote(self):
+
+        self.vote("node2", 2)
+
+        self.consensus._become_follower(2)
+
+        self.assertEqual(
+            self.consensus._voted_for,
+            "node2"
+        )
+
+        self.assertFalse(
+            self.vote("node3", 2).vote_granted
+        )
+
+    # Test 16
+    def test_rejected_vote_still_updates_term(self):
+
+        self.log_info = (3, 8)
+
+        reply = self.vote(
+            "node2",
+            5,
+            index=2,
+            log_term=2
+        )
+
+        self.assertFalse(reply.vote_granted)
+        self.assertEqual(self.consensus.term, 5)
+
+        restarted = Consensus(self.node)
+
+        self.assertEqual(restarted.term, 5)
 
 
 if __name__ == "__main__":
