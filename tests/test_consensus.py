@@ -51,6 +51,15 @@ class VoteTest(unittest.TestCase):
             request,
             candidate if sender is None else sender
         )
+    
+    def run_election(self, respond):
+        self.node.peers = SimpleNamespace(
+            call=respond
+        )
+
+        self.consensus._last_contact -= 10
+
+        self.consensus._elect_if_due()
 
     # Test 1
     def test_starts_as_follower(self):
@@ -268,6 +277,122 @@ class VoteTest(unittest.TestCase):
 
         self.assertEqual(restarted.term, 5)
 
+
+    #Test 17
+    def test_majority_wins(self):
+
+        def respond(peer, method, req, timeout):
+            self.assertEqual(method, "RequestVote")
+
+            saved = Consensus(self.node)
+
+            self.assertEqual(
+                saved._voted_for,
+                "node1"
+            )
+
+            self.assertEqual(saved.term, req.term)
+
+            return pb.VoteReply(
+                term=req.term,
+                vote_granted=True
+            )
+
+        self.run_election(respond)
+
+        self.assertTrue(
+            self.consensus.is_leader()
+        )
+
+        self.assertEqual(
+            self.consensus.leader_id,
+            "node1"
+        )
+
+    #Test 18
+    def test_no_majority_then_retry(self):
+
+        self.run_election(
+            lambda *a, **kw: None
+        )
+
+        self.assertEqual(
+            self.consensus.role,
+            "candidate"
+        )
+
+        self.assertEqual(
+            self.consensus.term,
+            1
+        )
+
+        self.run_election(
+            lambda *a, **kw: None
+        )
+
+        self.assertEqual(
+            self.consensus.term,
+            2
+        )
+
+        self.assertFalse(
+            self.consensus.is_leader()
+        )
+
+    #Test 19
+    def test_higher_reply_steps_down(self):
+
+        self.run_election(
+            lambda *a, **kw: pb.VoteReply(
+                term=5,
+                vote_granted=False
+            )
+        )
+
+        self.assertEqual(
+            self.consensus.role,
+            "follower"
+        )
+
+        self.assertEqual(
+            Consensus(self.node).term,
+            5
+        )
+
+    #test 20
+    def test_old_reply_ignored(self):
+
+        self.run_election(
+            lambda *a, **kw: pb.VoteReply(
+                term=0,
+                vote_granted=True
+            )
+        )
+
+        self.assertFalse(
+            self.consensus.is_leader()
+        )
+
+    #Test 21
+    def test_vote_arrives_after_step_down(self):
+
+        def respond(peer, method, req, timeout):
+
+            self.consensus._become_follower(
+                req.term + 1
+            )
+
+            return pb.VoteReply(
+                term=req.term,
+                vote_granted=True
+            )
+
+        self.run_election(respond)
+
+        self.assertEqual(
+            self.consensus.role,
+            "follower"
+        )
 
 if __name__ == "__main__":
     unittest.main()

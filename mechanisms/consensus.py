@@ -2,8 +2,10 @@ import threading
 import json
 import os
 import time
+import random
 from pathlib import Path
 
+from middleware import config
 from middleware import node_pb2 as pb
 
 
@@ -19,25 +21,171 @@ class Consensus:
 
         self._lock = threading.RLock()
 
-        self._last_contact = time.monotonic()
+        self._reset_timer()
 
-        self._state_file = Path(node.data_dir) / "consensus.json"
+        self._state_file = (Path(node.data_dir) / "consensus.json")
         self._storage_failed = False
+
+        self._stop = threading.Event()
+        self._worker = None
 
         self._load_state()
 
+    def _reset_timer(self):
+        self._last_contact = time.monotonic()
+        self._timeout = random.uniform(1.0, 2.0)    
 
     def start(self):
-        self.node.log.info(
-            "Consensus started | role=%s term=%d voted_for=%s",
-            self.role,
-            self.term,
-            self._voted_for
-        )
+        with self._lock:
+
+            if self._worker is not None:
+                return
+
+            self._reset_timer()
+
+            self._worker = threading.Thread(
+                target=self._election_loop,
+                name=f"election-{self.node.id}",
+                daemon=True
+            )
+
+            self._worker.start()
 
     def stop(self):
-        pass
+        self._stop.set()
 
+        if self._worker is not None:
+            self._worker.join()
+
+    def _election_loop(self):
+        while not self._stop.wait(0.05):
+
+            try:
+                self._elect_if_due()
+
+            except OSError:
+                self.node.log.exception(
+                    "Election storage failure"
+                )
+                return
+
+    def _elect_if_due(self):
+        with self._lock:
+
+            # shutdown and storage status
+            if self._stop.is_set() or self._storage_failed:
+                return
+
+            #leaders cannot start elections
+            if self._role == "leader":
+                return
+
+            #check election timeoout
+            if time.monotonic() - self._last_contact < self._timeout:
+                return
+
+            #follower -> candidate
+            self.term += 1
+            self._role = "candidate"
+            self.leader_id = None
+
+            #Self vote
+            self._voted_for = self.node.id
+
+            self._save_state()
+
+            #new rand. timer
+            self._reset_timer()
+
+            #Get latest log  info
+            last_term, last_index = (
+                self.node.replication.last_log_info()
+            )
+
+            #Create gRPC vote request
+            request = pb.VoteRequest(
+                term=self.term,
+                candidate_id=self.node.id,
+                last_log_term=last_term,
+                last_log_index=last_index
+            )
+
+            votes = {self.node.id} #count the self vote
+
+            self.node.log.info(
+                "Candidate in term %d",
+                self.term
+            )
+
+            if self._check_majority(votes):
+                return
+
+        #request votes from others
+        for peer in self.node.peer_ids:
+
+            with self._lock:
+                if not self._still_running(request.term):
+                    return
+
+            reply = self.node.peers.call(
+                peer,
+                "RequestVote",
+                request,
+                timeout=0.2
+            )
+
+            #Ignore unreachable nodes
+            if reply is None:
+                continue
+
+            with self._lock:
+
+                if self._storage_failed or self._stop.is_set():
+                    return
+
+                #give change to a higer term
+                if reply.term > self.term:
+                    self._become_follower(reply.term)
+                    return
+
+                #ignore outdated election responses
+                if not self._still_running(request.term):
+                    return
+
+                #Valid vote count
+                if (
+                    reply.term == request.term
+                    and reply.vote_granted
+                ):
+                    votes.add(peer)
+
+                    if self._check_majority(votes):
+                        return
+
+    def _still_running(self, term):
+        return (
+            not self._stop.is_set()
+            and not self._storage_failed
+            and self._role == "candidate"
+            and self.term == term
+        )
+
+    def _check_majority(self, votes):
+        if len(votes) < config.MAJORITY:
+            return False
+
+        self._role = "leader"
+        self.leader_id = self.node.id
+
+        self.node.log.info(
+            "Elected leader %s in term %d with %d votes",
+            self.node.id,
+            self.term,
+            len(votes)
+        )
+
+        return True
+       
     @property
     def role(self):
         with self._lock:
@@ -98,7 +246,7 @@ class Consensus:
 
                 self._save_state() #save before replying
 
-                self._last_contact = time.monotonic()
+                self._reset_timer()
 
                 self.node.log.info(
                     "Vote granted | candidate=%s term=%d",
