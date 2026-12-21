@@ -39,3 +39,16 @@ class LamportClock:
         Return the current logical clock value.
         """
         return self.clock
+
+    def update(self, received_timestamp):
+        """
+        Update the clock when receiving a timestamp from another node.
+        """
+        return self.receive_event(received_timestamp)
+
+    @property
+    def time(self):
+        """
+        Return the current logical clock value.
+        """
+        return self.get_time()
