@@ -78,8 +78,13 @@ class Replication:
     def handle_replicate(self, req, sender):
         entry = req.entry
         with self._lock:
-            if entry.index <= len(self._log):                       # duplicate
-                return pb.ReplicateReply(ok=True, last_index=len(self._log))
+            if entry.index <= len(self._log):
+                old = self._log[entry.index - 1]
+                if old.message_id == entry.message_id and old.term == entry.term:
+                    return pb.ReplicateReply(ok=True, last_index=len(self._log))
+                if entry.term < old.term:    # sender is an old leader
+                    return pb.ReplicateReply(ok=False, last_index=len(self._log))
+                self._remove_from(entry.index)
             if entry.index > len(self._log) + 1:                    # gap -> catch up
                 self.node.log.warning("gap: have %d, got %d -> syncing from %s",
                                       len(self._log), entry.index, sender)
@@ -109,6 +114,18 @@ class Replication:
     def read(self, from_index=1):
         with self._lock:
             return list(self._log[max(from_index - 1, 0):])
+
+    def _remove_from(self, index):
+        del self._log[index - 1:]
+        self._seen = {e.message_id: e.index for e in self._log}
+
+        path = os.path.join(self.node.data_dir, "log.jsonl")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            for e in self._log:
+                f.write(json_format.MessageToJson(e, indent=None) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(path + ".tmp", path)
 
     def _append(self, entry):
         self._log.append(entry)
