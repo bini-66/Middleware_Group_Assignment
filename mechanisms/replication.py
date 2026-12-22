@@ -29,6 +29,14 @@ class Replication:
         self._log = []            # list[LogEntry]; entry i has index i+1
         self._seen = {}           # message_id -> index (duplicate detection)
         self._pool = ThreadPoolExecutor(max_workers=16)
+        
+        path = os.path.join(node.data_dir, "log.jsonl")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    entry = json_format.Parse(line, pb.LogEntry())
+                    self._log.append(entry)
+                    self._seen[entry.message_id] = entry.index
 
     @property
     def last_index(self):
