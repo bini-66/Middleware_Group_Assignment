@@ -14,6 +14,8 @@ Interface other roles rely on:
     replication.last_index                -> int
 """
 import threading
+import os
+from google.protobuf import json_format
 from concurrent.futures import ThreadPoolExecutor
 
 from middleware import config
@@ -103,3 +105,9 @@ class Replication:
     def _append(self, entry):
         self._log.append(entry)
         self._seen[entry.message_id] = entry.index
+
+        path = os.path.join(self.node.data_dir, "log.jsonl")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json_format.MessageToJson(entry, indent=None) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
