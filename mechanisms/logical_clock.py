@@ -1,32 +1,54 @@
-"""ROLE 1 - Time and ordering.
-
-STARTER: a working Lamport clock so the foundation can stamp messages.
-Owner: extend with vector clocks and/or Cristian/Berkeley sync (see Node.now()
-and the GetTime RPC), and measure ordering under skew + overhead.
-
-Interface other roles rely on:
-    clock.tick()        -> int   (call before every send / local event)
-    clock.update(ts)    -> int   (call on receive; done automatically in rpc.py)
-    clock.time          -> int
-"""
-import threading
-
 
 class LamportClock:
+    """
+    Implements Lamport Logical Clock for ordering events
+    in a distributed system.
+    """
+
     def __init__(self):
-        self._t = 0
-        self._lock = threading.Lock()
+        # Initially, the logical clock starts at zero.
+        self.clock = 0
 
     def tick(self):
-        with self._lock:
-            self._t += 1
-            return self._t
+        """
+        Increment the clock for a local event.
+        """
+        self.clock += 1
+        return self.clock
 
-    def update(self, received):
-        with self._lock:
-            self._t = max(self._t, received) + 1
-            return self._t
+    def send_event(self):
+        """
+        Increment the clock before sending a message.
+        Returns the timestamp to attach to the message.
+        """
+        self.clock += 1
+        return self.clock
+
+    def receive_event(self, received_timestamp):
+        """
+        Update the local clock when receiving a message.
+
+        Formula:
+        C = max(local_clock, received_timestamp) + 1
+        """
+        self.clock = max(self.clock, received_timestamp) + 1
+        return self.clock
+
+    def get_time(self):
+        """
+        Return the current logical clock value.
+        """
+        return self.clock
+
+    def update(self, received_timestamp):
+        """
+        Update the clock when receiving a timestamp from another node.
+        """
+        return self.receive_event(received_timestamp)
 
     @property
     def time(self):
-        return self._t
+        """
+        Return the current logical clock value.
+        """
+        return self.get_time()
