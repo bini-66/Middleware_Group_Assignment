@@ -12,7 +12,8 @@ class Replication:
         self.node = node
         self._lock = threading.RLock()
         self._log = []            #entry i has index i+1
-        self._seen = {}           
+        self._seen = {} 
+        self.commit_index = 0          
         self._pool = ThreadPoolExecutor(max_workers=16)
         
         path = os.path.join(node.data_dir, "log.jsonl")
@@ -54,6 +55,9 @@ class Replication:
         if acks < config.MAJORITY:
             n.log.warning("write #%d lacks quorum (%d/%d)", entry.index, acks, config.MAJORITY)
             return pb.ChatReply(ok=False, error="NO_QUORUM", leader_id=n.id, index=entry.index)
+        with self._lock:
+            if entry.term == n.consensus.term:
+                self.commit_index = max(self.commit_index, entry.index)
         n.log.info("write #%d '%s: %s' acks=%d lamport=%d",
                    entry.index, entry.sender, entry.text, acks, entry.lamport)
         return pb.ChatReply(ok=True, leader_id=n.id, index=entry.index, lamport=entry.lamport)
@@ -106,6 +110,11 @@ class Replication:
     def read(self, from_index=1):
         with self._lock:
             return list(self._log[max(from_index - 1, 0):])
+
+    def set_commit(self, leader_commit):
+        with self._lock:
+            newest = min(leader_commit, len(self._log))
+            self.commit_index = max(self.commit_index, newest)
 
     def _remove_from(self, index):
         del self._log[index - 1:]
