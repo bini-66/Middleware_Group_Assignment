@@ -42,6 +42,13 @@ class Replication:
     def last_index(self):
         return len(self._log)
 
+    def last_log_info(self):
+        with self._lock:
+            if not self._log:
+                return (0, 0)
+            last = self._log[-1]
+            return (last.term, last.index)
+
     # ------------------------------------------------------------ client write
     def client_write(self, req):
         n = self.node
