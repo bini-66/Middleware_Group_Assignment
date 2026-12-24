@@ -283,14 +283,15 @@ class FailureDetector:
 
     def get_recovery_time(self, peer):
 
-        with self._lock:
+     with self._lock:
 
-            recovery_time = self._recovery_times.get(peer)
+        recovery_time = self._recovery_times.get(peer)
+        failure_time = self._failure_times.get(peer)
 
-            if recovery_time is None:
-                return None
+        if recovery_time is None or failure_time is None:
+            return None
 
-            return recovery_time
+        return recovery_time - failure_time
 
     # ------------------------------------------------
     # CALLBACK EXECUTION
