@@ -1,0 +1,49 @@
+"""Tests for Role 4 (replication).
+Run from the repo root:   python -m unittest tests.test_replication -v
+"""
+import logging
+import tempfile
+import unittest
+from types import SimpleNamespace
+
+from mechanisms.replication import Replication
+from middleware import node_pb2 as pb
+
+
+def message(index, term, text):
+    return pb.LogEntry(index=index, term=term, message_id=text, sender="alice", text=text)
+
+
+class ReplicationTest(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()     # empty folder for each test
+        self.addCleanup(folder.cleanup)
+        self.node = SimpleNamespace(data_dir=folder.name, log=logging.getLogger("test"))
+        self.replication = Replication(self.node)
+
+    def save(self, entry):
+        return self.replication.handle_replicate(pb.ReplicateRequest(entry=entry), "node2")
+
+    def texts(self):
+        # a new object reads the file again, like a restarted node
+        return [e.text for e in Replication(self.node).read()]
+
+    def test_messages_survive_restart(self):
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+        self.assertEqual(self.texts(), ["one", "two"])
+
+    def test_wrong_message_is_replaced(self):
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "wrong"))
+        self.assertTrue(self.save(message(2, 2, "right")).ok)
+        self.assertEqual(self.texts(), ["one", "right"])
+
+    def test_commit_stops_at_last_message(self):
+        self.save(message(1, 1, "one"))
+        self.replication.set_commit(10)
+        self.assertEqual(self.replication.commit_index, 1)
+
+
+if __name__ == "__main__":
+    unittest.main()
