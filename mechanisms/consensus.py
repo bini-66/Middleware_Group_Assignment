@@ -28,6 +28,7 @@ class Consensus:
 
         self._stop = threading.Event()
         self._worker = None
+        self._next_heartbeat = 0.0
 
         self._load_state()
 
@@ -63,9 +64,11 @@ class Consensus:
             try:
                 self._elect_if_due()
 
+                self._send_heartbeats_if_due()
+
             except OSError:
                 self.node.log.exception(
-                    "Election storage failure"
+                    "Consensus storage failure"
                 )
                 return
 
@@ -171,10 +174,15 @@ class Consensus:
         )
 
     def _check_majority(self, votes):
+
         if len(votes) < config.MAJORITY:
             return False
 
         self._role = "leader"
+
+        #send first heartbeat
+        self._next_heartbeat = 0.0
+
         self.leader_id = self.node.id
 
         self.node.log.info(
@@ -351,11 +359,116 @@ class Consensus:
         local_log = (local_term, local_index)
 
         return candidate_log >= local_log
-    
-    def handle_append_entries(self, req, sender):
+
+    def _send_heartbeats_if_due(self):
+
         with self._lock:
+
+            # Only a healthy leader sends heartbeats
+            if self._role != "leader" or self._storage_failed:
+                return
+
+            # Check whether the next heartbeat is due
+            now = time.monotonic()
+
+            if now < self._next_heartbeat:
+                return
+
+            # Schedule the next heartbeat
+            self._next_heartbeat = now + 0.2
+
+            # Create an empty AppendEntries request
+            request = pb.AppendRequest(
+                term=self.term,
+                leader_id=self.node.id
+            )
+
+        # Send heartbeats to every peer
+        for peer in self.node.peer_ids:
+
+            with self._lock:
+
+                # Confirm that we are still the leader
+                if (
+                    self._stop.is_set()
+                    or not self.is_leader()
+                    or self.term != request.term
+                ):
+                    return
+
+            # Send the gRPC request outside the lock
+            reply = self.node.peers.call(
+                peer,
+                "AppendEntries",
+                request,
+                timeout=0.15
+            )
+
+            # Ignore unreachable peers
+            if reply is None:
+                continue
+
+            with self._lock:
+
+                # Step down if a newer term is discovered
+                if reply.term > self.term:
+                    self._become_follower(reply.term)
+                    return
+                
+    def handle_append_entries(self, req, sender):
+
+        with self._lock:
+
+            # 1. Reject invalid or outdated requests
+            if (
+                self._storage_failed
+                or self._stop.is_set()
+                or sender not in self.node.peer_ids
+                or sender != req.leader_id
+                or req.term <= 0
+                or req.term < self.term
+            ):
+                return pb.AppendReply(
+                    term=self.term,
+                    success=False
+                )
+
+            # 2. Reject conflicting leaders in the same term
+            if (
+                req.term == self.term
+                and self.leader_id not in (None, sender)
+            ):
+                return pb.AppendReply(
+                    term=self.term,
+                    success=False
+                )
+
+            # 3. Recognize the leader and become a follower
+            if (
+                req.term > self.term
+                or self._role != "follower"
+                or self.leader_id != sender
+            ):
+                self._become_follower(
+                    req.term,
+                    sender
+                )
+
+            # 4. Reset the election timer
+            self._reset_timer()
+
+            # 5. Only empty heartbeat requests
+            # are supported during Day 3
+            supported = (
+                not req.entries
+                and req.prev_log_index == 0
+                and req.prev_log_term == 0
+                and req.leader_commit == 0
+            )
+
+            # 6. Send the heartbeat response
             return pb.AppendReply(
                 term=self.term,
-                success=False,
+                success=supported,
                 match_index=0
             )

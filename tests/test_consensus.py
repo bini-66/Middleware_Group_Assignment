@@ -61,6 +61,19 @@ class VoteTest(unittest.TestCase):
 
         self.consensus._elect_if_due()
 
+    def beat(self, term=1, sender="node2", **fields):
+
+        req = pb.AppendRequest(
+            term=term,
+            leader_id="node2",
+            **fields
+        )
+
+        return self.consensus.handle_append_entries(
+            req,
+            sender
+        )
+
     # Test 1
     def test_starts_as_follower(self):
 
@@ -393,6 +406,112 @@ class VoteTest(unittest.TestCase):
             self.consensus.role,
             "follower"
         )
+
+# Test 22
+    def test_heartbeat_resets_timer(self):
+
+        c = self.consensus
+        c._last_contact -= 10
+
+        self.assertTrue(
+            self.beat().success
+        )
+
+        c._elect_if_due()
+
+        self.assertEqual(
+            (c.role, c.leader_id),
+            ("follower", "node2")
+        )
+
+    #Test 23
+    def test_stale_or_invalid_contact(self):
+
+        self.beat(3)
+
+        before = self.consensus._last_contact
+
+        # Outdated term
+        self.assertFalse(
+            self.beat(2).success
+        )
+
+        # Sender does not match leader_id
+        self.assertFalse(
+            self.beat(4, "node3").success
+        )
+
+        self.assertEqual(
+            self.consensus.term,
+            3
+        )
+
+        self.assertEqual(
+            self.consensus._last_contact,
+            before
+        )
+
+#Test 24
+    def test_candidate_steps_down(self):
+
+        #unsuccessful election
+        self.run_election(
+            lambda *a, **kw: None
+        )
+
+        #valid hearbeat
+        self.assertTrue(
+            self.beat(1).success
+        )
+
+        self.assertEqual(
+            self.consensus.role,
+            "follower"
+        )
+
+        self.assertEqual(
+            self.consensus._voted_for,
+            "node1"
+        )
+
+#Test 25
+    def test_higher_heartbeat_reply(self):
+
+        c = self.consensus
+
+        c._role = "leader"
+        c.leader_id = "node1"
+        c.term = 1
+
+        # Simulate a higher-term response
+        self.node.peers = SimpleNamespace(
+            call=lambda *a, **kw: pb.AppendReply(
+                term=4
+            )
+        )
+
+        c._send_heartbeats_if_due()
+
+        self.assertEqual(
+            c.role,
+            "follower"
+        )
+
+        self.assertEqual(
+            Consensus(self.node).term,
+            4
+        )
+
+#Test 26
+    def test_no_false_log_ack(self):
+
+        reply = self.beat(
+            entries=[
+                pb.LogEntry(index=1)
+            ]
+        )
+
+        self.assertFalse(reply.success)
 
 if __name__ == "__main__":
     unittest.main()
