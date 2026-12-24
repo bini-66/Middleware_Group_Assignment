@@ -20,8 +20,10 @@ class FoundationTest(unittest.TestCase):
 
     @classmethod
     def start_node(cls, node):
+        data = os.path.join(os.environ["LOG_DIR"], "data_" + node)
         cls.procs[node] = subprocess.Popen(
             [sys.executable, "-m", "nodes.node", node],
+            env={**os.environ, "DATA_DIR": data},
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
     @classmethod
