@@ -1,4 +1,6 @@
 import threading
+import os
+from google.protobuf import json_format
 from concurrent.futures import ThreadPoolExecutor
 
 from middleware import config
@@ -12,6 +14,14 @@ class Replication:
         self._log = []            #entry i has index i+1
         self._seen = {}           
         self._pool = ThreadPoolExecutor(max_workers=16)
+        
+        path = os.path.join(node.data_dir, "log.jsonl")
+        if os.path.exists(path):
+            with open(path, encoding="utf-8") as f:
+                for line in f:
+                    entry = json_format.Parse(line, pb.LogEntry())
+                    self._log.append(entry)
+                    self._seen[entry.message_id] = entry.index
 
     @property
     def last_index(self):
@@ -19,15 +29,12 @@ class Replication:
 
     def last_log_info(self):
         with self._lock:
-
             if not self._log:
                 return (0, 0)
+            last = self._log[-1]
+            return (last.term, last.index)
 
-            last_entry = self._log[-1]
-
-            return (last_entry.term, last_entry.index)
-
-    # -- client write --
+    # ------------------------------------------------------------ client write
     def client_write(self, req):
         n = self.node
         if not n.consensus.is_leader():
@@ -64,8 +71,13 @@ class Replication:
         entry = req.entry
         with self._lock:
             if entry.index <= len(self._log):
-                return pb.ReplicateReply(ok=True, last_index=len(self._log))
-            if entry.index > len(self._log) + 1:
+                old = self._log[entry.index - 1]
+                if old.message_id == entry.message_id and old.term == entry.term:
+                    return pb.ReplicateReply(ok=True, last_index=len(self._log))
+                if entry.term < old.term:    # sender is an old leader
+                    return pb.ReplicateReply(ok=False, last_index=len(self._log))
+                self._remove_from(entry.index)
+            if entry.index > len(self._log) + 1:                    # gap -> catch up
                 self.node.log.warning("gap: have %d, got %d -> syncing from %s",
                                       len(self._log), entry.index, sender)
                 self._catch_up(sender)
@@ -95,6 +107,24 @@ class Replication:
         with self._lock:
             return list(self._log[max(from_index - 1, 0):])
 
+    def _remove_from(self, index):
+        del self._log[index - 1:]
+        self._seen = {e.message_id: e.index for e in self._log}
+
+        path = os.path.join(self.node.data_dir, "log.jsonl")
+        with open(path + ".tmp", "w", encoding="utf-8") as f:
+            for e in self._log:
+                f.write(json_format.MessageToJson(e, indent=None) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(path + ".tmp", path)
+
     def _append(self, entry):
         self._log.append(entry)
         self._seen[entry.message_id] = entry.index
+
+        path = os.path.join(self.node.data_dir, "log.jsonl")
+        with open(path, "a", encoding="utf-8") as f:
+            f.write(json_format.MessageToJson(entry, indent=None) + "\n")
+            f.flush()
+            os.fsync(f.fileno())
