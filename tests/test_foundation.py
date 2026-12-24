@@ -41,6 +41,21 @@ class FoundationTest(unittest.TestCase):
         s = fault.status(node)
         return None if s is None else s.log_length
 
+    def wait_until(self, check, timeout=10):
+        end = time.time() + timeout
+        while time.time() < end:
+            if check():
+                return
+            time.sleep(0.1)
+        self.fail("timed out while waiting")
+
+    def leader_sees(self, node):
+        for n in self.procs:
+            s = fault.status(n)
+            if s and s.role == "leader":
+                return node in s.alive_peers
+        return False
+
     def test_end_to_end(self):
         alice = ChatClient("alice")
 
@@ -65,10 +80,10 @@ class FoundationTest(unittest.TestCase):
         self.assertTrue(alice.send("still fine").ok)
 
         # 3. restart it: empty log, then catches up on the next write (gap -> SyncLog)
-        self.start_node("node3"); time.sleep(1.8)
+        self.start_node("node3")
+        self.wait_until(lambda: self.leader_sees("node3"))
         self.assertTrue(alice.send("after restart").ok)
-        time.sleep(0.5)
-        self.assertEqual(self.log_len("node3"), 6)
+        self.wait_until(lambda: self.log_len("node3") == 6)
 
         # 4. partition the leader away from both followers: no quorum -> write fails
         fault.main(["partition", "node1", "node2,node3"])
