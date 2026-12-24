@@ -1,18 +1,3 @@
-"""ROLE 4 - Replication and consistency.
-
-STARTER: leader-based write replication with a majority-ack rule, duplicate
-detection by message_id, and gap catch-up via SyncLog. In-memory only.
-Owner: decide and justify the consistency model (what reads can return during
-failures/partitions), conflict handling, persistence, commit rule, and
-rollback of un-acked entries (currently an entry that misses quorum stays in
-the leader's log - a known limitation to fix).
-
-Interface other roles rely on:
-    replication.client_write(ChatRequest) -> ChatReply   (leader only)
-    replication.read(from_index)          -> list[LogEntry]
-    replication.handle_replicate(req, sender) / handle_sync(req, sender)
-    replication.last_index                -> int
-"""
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
@@ -24,15 +9,25 @@ class Replication:
     def __init__(self, node):
         self.node = node
         self._lock = threading.RLock()
-        self._log = []            # list[LogEntry]; entry i has index i+1
-        self._seen = {}           # message_id -> index (duplicate detection)
+        self._log = []            #entry i has index i+1
+        self._seen = {}           
         self._pool = ThreadPoolExecutor(max_workers=16)
 
     @property
     def last_index(self):
         return len(self._log)
 
-    # ------------------------------------------------------------ client write
+    def last_log_info(self):
+        with self._lock:
+
+            if not self._log:
+                return (0, 0)
+
+            last_entry = self._log[-1]
+
+            return (last_entry.term, last_entry.index)
+
+    # -- client write --
     def client_write(self, req):
         n = self.node
         if not n.consensus.is_leader():
@@ -40,13 +35,13 @@ class Replication:
                                 leader_id=n.consensus.leader_id or "")
         with self._lock:
             idx = self._seen.get(req.message_id)
-            if idx is None:                       # new message
+            if idx is None:
                 entry = pb.LogEntry(
                     index=len(self._log) + 1, term=n.consensus.term,
                     message_id=req.message_id, sender=req.sender, text=req.text,
                     lamport=n.clock.tick(), wall_time=n.now())
                 self._append(entry)
-            else:                                 # client retry of same message
+            else:
                 entry = self._log[idx - 1]
         acks = 1 + self._push(entry)
         if acks < config.MAJORITY:
@@ -64,13 +59,13 @@ class Replication:
             targets)
         return sum(1 for r in replies if r is not None and r.ok)
 
-    # ------------------------------------------------------------ follower side
+    # -- follower side --
     def handle_replicate(self, req, sender):
         entry = req.entry
         with self._lock:
-            if entry.index <= len(self._log):                       # duplicate
+            if entry.index <= len(self._log):
                 return pb.ReplicateReply(ok=True, last_index=len(self._log))
-            if entry.index > len(self._log) + 1:                    # gap -> catch up
+            if entry.index > len(self._log) + 1:
                 self.node.log.warning("gap: have %d, got %d -> syncing from %s",
                                       len(self._log), entry.index, sender)
                 self._catch_up(sender)
@@ -95,7 +90,7 @@ class Replication:
         with self._lock:
             return pb.SyncReply(entries=self._log[max(req.from_index - 1, 0):])
 
-    # ------------------------------------------------------------ reads
+    #-- reads --
     def read(self, from_index=1):
         with self._lock:
             return list(self._log[max(from_index - 1, 0):])
