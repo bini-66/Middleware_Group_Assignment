@@ -39,6 +39,12 @@ class Node:
         self.consensus = Consensus(self)
         self.detector = FailureDetector(self)
         self.replication = Replication(self)
+        # Restore Lamport clock from the recovered message log
+        max_lamport = max(
+            (entry.lamport for entry in self.replication.read()),
+            default=0
+        )
+        self.clock.set_at_least(max_lamport)
 
     def now(self):
         """This node's wall clock, INCLUDING any injected skew."""
