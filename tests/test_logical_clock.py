@@ -1,5 +1,6 @@
 
 import unittest
+import threading
 
 from mechanisms.logical_clock import LamportClock
 
@@ -117,6 +118,34 @@ class TestLamportClock(unittest.TestCase):
         self.assertEqual(event1_timestamp, event2_timestamp)
         self.assertEqual(event1_timestamp, 1)
 
+    def test_clock_recovers_from_previous_timestamp(self):
+        clock = LamportClock()
 
+        clock.set_at_least(500)
+
+        self.assertEqual(clock.get_time(), 500)
+
+        clock.tick()
+
+        self.assertEqual(clock.get_time(), 501)
+
+    def test_thread_safe_concurrent_updates(self):
+        clock = LamportClock()
+        threads = []
+
+        def increment_clock():
+            for _ in range(1000):
+                clock.tick()
+
+        for _ in range(10):
+            thread = threading.Thread(target=increment_clock)
+            threads.append(thread)
+            thread.start()
+
+        for thread in threads:
+            thread.join()
+
+        self.assertEqual(clock.get_time(), 10000)
+        
 if __name__ == "__main__":
     unittest.main()
