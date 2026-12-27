@@ -147,7 +147,7 @@ class Replication:
     #-- reads --
     def read(self, from_index=1):
         with self._lock:
-            return list(self._log[max(from_index - 1, 0):])
+            return list(self._log[max(from_index - 1, 0):self.commit_index])
 
     def set_commit(self, leader_commit):
         with self._lock:

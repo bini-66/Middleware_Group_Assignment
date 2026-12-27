@@ -26,7 +26,9 @@ class ReplicationTest(unittest.TestCase):
 
     def texts(self):
         # a new object reads the file again, like a restarted node
-        return [e.text for e in Replication(self.node).read()]
+        restarted = Replication(self.node)
+        restarted.set_commit(restarted.last_index)
+        return [e.text for e in restarted.read()]
 
     def test_messages_survive_restart(self):
         self.save(message(1, 1, "one"))
