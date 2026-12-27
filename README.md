@@ -140,14 +140,15 @@ group, then run `python -m tools.gen_proto` and commit the generated
 | Lamport clock | working starter | vector clocks / clock sync, ordering under skew, overhead measurements |
 | Consensus | **placeholder: static leader `node1`** | real election + log agreement, one leader per term, no lost commits |
 | Failure detector | working starter (fixed timeout) | tuning, failover, recovery, measure detection/failover time |
-| Replication | working starter (majority ack, dedup, gap catch-up; **in memory only**) | consistency model + justification, persistence in `DATA_DIR`, commit/rollback of un-acked entries, conflict handling |
+| Replication | majority-committed writes, log and commit index saved in `DATA_DIR`, committed-only reads, conflict replacement, automatic catch-up | measured results (write time, lost/duplicate messages, partition), full repair of older log differences |
 
 ### Findings so far (use in the report)
 
 * gRPC's default reconnect backoff grows to minutes, so a restarted node looked dead to
   its peers. It is capped at 500 ms in `middleware/rpc.py` (affects Role 3's recovery times).
-* A write that misses a majority is reported as `NO_QUORUM` but stays in the leader's
-  log (no rollback yet) - Role 4 / Role 2 must fix this with a commit rule.
+* A write that misses a majority is reported as `NO_QUORUM` and is not committed then.
+  It stays in the leader's log and can still be committed later, so clients should
+  treat `NO_QUORUM` as "not confirmed".
 
 ### Configuration
 
@@ -249,11 +250,8 @@ docker compose down -v          # ONLY when deliberately deleting all stored clu
 
 ### Persistent storage
 
-Each node has its own named volume mounted at `/data` (`node1-data`, `node2-data`,
-`node3-data`; Docker may prefix the names with the project name). The node creates its
-directory (`node.data_dir`) but the starter replication keeps the log **in memory** -
-persisting state to `DATA_DIR` is part of Role 3/4. Never share one storage directory
-between nodes.
+Replication saves its log (`log.jsonl`) and commit index (`commit.txt`) in the node's
+data directory (`node.data_dir`) and loads them on restart. Never share one storage directory between nodes.
 
 ### Developing with Docker
 
