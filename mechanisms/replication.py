@@ -166,6 +166,10 @@ class Replication:
                 f.flush()
                 os.fsync(f.fileno())
             os.replace(self._commit_path + ".tmp", self._commit_path)
+            
+    def max_lamport(self):
+        with self._lock:
+            return max((e.lamport for e in self._log), default=0)
 
     def _remove_from(self, index):
         del self._log[index - 1:]
