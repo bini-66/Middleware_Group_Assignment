@@ -35,6 +35,44 @@ class Replication:
             last = self._log[-1]
             return (last.term, last.index)
 
+    def heartbeat_info(self):
+        with self._lock:
+
+            term, index = self.last_log_info()
+
+            return index, term, self.commit_index
+
+    def confirm_prefix(
+        self,
+        index,
+        term,
+        leader_commit
+    ):
+        with self._lock:
+
+            # reject invalid, missing poritons
+            if (
+                index < 0
+                or index > len(self._log)
+                or leader_commit < 0
+            ):
+                return False
+
+            if index == 0: #0-empty prefix
+                local_term = 0
+
+            else:
+                local_term = self._log[index - 1].term
+
+            if local_term != term:
+                return False
+
+            self.set_commit(
+                min(leader_commit, index)
+            )
+
+            return True
+
     # ------------------------------------------------------------ client write
     def client_write(self, req):
         n = self.node
