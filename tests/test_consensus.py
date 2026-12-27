@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from mechanisms.consensus import Consensus
 from middleware import node_pb2 as pb
+from mechanisms.replication import Replication
 
 
 class VoteTest(unittest.TestCase):
@@ -16,16 +17,23 @@ class VoteTest(unittest.TestCase):
 
         self.addCleanup(self.temp_dir.cleanup)
 
-        self.log_info = (0, 0) #mock local info; below: mock node
+        self.log_info = (0, 0)
 
         self.node = SimpleNamespace(
             id="node1",
             peer_ids=["node2", "node3"],
             data_dir=self.temp_dir.name,
-            log=logging.getLogger("test_consensus"),
-            replication=SimpleNamespace(
-                last_log_info=lambda: self.log_info
-            )
+            log=logging.getLogger("test_consensus")
+        )
+
+        self.node.replication = Replication(self.node)
+
+        real_info = self.node.replication.last_log_info
+
+        self.node.replication.last_log_info = lambda: (
+            real_info()
+            if self.node.replication.last_index
+            else self.log_info
         )
 
         self.consensus = Consensus(self.node)
@@ -512,6 +520,156 @@ class VoteTest(unittest.TestCase):
         )
 
         self.assertFalse(reply.success)
+
+# Test 27
+    def test_commit_heartbeat(self):
+
+        r = self.node.replication
+
+        entry = pb.LogEntry(
+            index=1,
+            term=2,
+            message_id="m1"
+        )
+
+        r.handle_replicate(
+            pb.ReplicateRequest(entry=entry),
+            "node2"
+        )
+
+        reply = self.beat(
+            3,
+            prev_log_index=1,
+            prev_log_term=2,
+            leader_commit=1
+        )
+
+        self.assertTrue(reply.success)
+
+        self.assertEqual(
+            (reply.match_index, r.commit_index),
+            (1, 1)
+        )
+
+        self.assertEqual(
+            r.heartbeat_info(),
+            (1, 2, 1)
+        )
+
+#Test 28
+    def test_bad_prefix(self):
+
+        r = self.node.replication
+
+        entry = pb.LogEntry(
+            index=1,
+            term=2,
+            message_id="m1"
+        )
+
+        r.handle_replicate(
+            pb.ReplicateRequest(entry=entry),
+            "node2"
+        )
+
+        for index, term in [
+            (1, 1),
+            (2, 2),
+            (0, 2),
+            (-1, 0)
+        ]:
+
+            reply = self.beat(
+                3,
+                prev_log_index=index,
+                prev_log_term=term,
+                leader_commit=1
+            )
+
+            self.assertFalse(reply.success)
+
+            self.assertEqual(
+                r.commit_index,
+                0
+            )
+
+# Test 29
+    def test_commit_limit(self):
+
+        r = self.node.replication
+
+        for i in (1, 2):
+
+            entry = pb.LogEntry(
+                index=i,
+                term=2,
+                message_id=str(i)
+            )
+
+            r.handle_replicate(
+                pb.ReplicateRequest(entry=entry),
+                "node2"
+            )
+
+        for commit in (2, 0):
+
+            self.beat(
+                3,
+                prev_log_index=1,
+                prev_log_term=2,
+                leader_commit=commit
+            )
+
+            self.assertEqual(
+                r.commit_index,
+                1
+            )
+
+#Test 30
+    def test_leader_sends_commit(self):
+
+        r = self.node.replication
+
+        entry = pb.LogEntry(
+            index=1,
+            term=2,
+            message_id="m1"
+        )
+
+        r.handle_replicate(
+            pb.ReplicateRequest(entry=entry),
+            "node2"
+        )
+
+        r.set_commit(1)
+
+        sent = []
+
+        self.node.peers = SimpleNamespace(
+            call=lambda peer, method, req, timeout:
+                sent.append(req)
+        )
+
+        c = self.consensus
+
+        c.term = 3
+        c._role = "leader"
+
+        c._send_heartbeats_if_due()
+
+        self.assertEqual(len(sent), 2)
+
+        for req in sent:
+
+            self.assertEqual(
+                (
+                    req.term,
+                    req.prev_log_index,
+                    req.prev_log_term,
+                    req.leader_commit
+                ),
+                (3, 1, 2, 1)
+            )
 
 if __name__ == "__main__":
     unittest.main()
