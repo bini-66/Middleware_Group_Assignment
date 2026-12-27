@@ -1,3 +1,4 @@
+from platform import node
 import threading
 import os
 from google.protobuf import json_format
@@ -23,6 +24,11 @@ class Replication:
                     entry = json_format.Parse(line, pb.LogEntry())
                     self._log.append(entry)
                     self._seen[entry.message_id] = entry.index
+
+        self._commit_path = os.path.join(node.data_dir, "commit.txt")
+        if os.path.exists(self._commit_path):
+            with open(self._commit_path, encoding="utf-8") as f:
+                self.commit_index = min(int(f.read()), len(self._log))
 
     @property
     def last_index(self):
@@ -95,7 +101,7 @@ class Replication:
             return pb.ChatReply(ok=False, error="NO_QUORUM", leader_id=n.id, index=entry.index)
         with self._lock:
             if entry.term == n.consensus.term:
-                self.commit_index = max(self.commit_index, entry.index)
+                self.set_commit(entry.index)
         n.log.info("write #%d '%s: %s' acks=%d lamport=%d",
                    entry.index, entry.sender, entry.text, acks, entry.lamport)
         return pb.ChatReply(ok=True, leader_id=n.id, index=entry.index, lamport=entry.lamport)
@@ -152,7 +158,14 @@ class Replication:
     def set_commit(self, leader_commit):
         with self._lock:
             newest = min(leader_commit, len(self._log))
-            self.commit_index = max(self.commit_index, newest)
+            if newest <= self.commit_index:
+                return
+            self.commit_index = newest
+            with open(self._commit_path + ".tmp", "w", encoding="utf-8") as f:
+                f.write(str(newest))
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(self._commit_path + ".tmp", self._commit_path)
 
     def _remove_from(self, index):
         del self._log[index - 1:]
