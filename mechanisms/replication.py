@@ -30,6 +30,10 @@ class Replication:
             with open(self._commit_path, encoding="utf-8") as f:
                 self.commit_index = min(int(f.read()), len(self._log))
 
+        detector = getattr(node, "detector", None)   # unit tests have none
+        if detector:
+            detector.on_up(self._sync_peer)
+
     @property
     def last_index(self):
         return len(self._log)
@@ -170,6 +174,15 @@ class Replication:
     def max_lamport(self):
         with self._lock:
             return max((e.lamport for e in self._log), default=0)
+
+    def _sync_peer(self, peer):
+        if not self.node.consensus.is_leader():
+            return
+        with self._lock:
+            if not self._log:
+                return
+            entry = self._log[-1]
+        self.node.peers.call(peer, "Replicate", pb.ReplicateRequest(entry=entry))
 
     def _remove_from(self, index):
         del self._log[index - 1:]
