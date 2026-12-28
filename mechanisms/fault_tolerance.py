@@ -161,6 +161,15 @@ class FailureDetector:
                 min(new_rto, 2.0)
             )
 
+            self.node.log.info(
+            "detector: %s RTT=%.3fs SRTT=%.3fs RTTVAR=%.3fs RTO=%.3fs",
+            peer,
+            sample,
+            self._srtt[peer],
+            self._rttvar[peer],
+            self._rto[peer]
+            )
+
     def _get_rto(self, peer):
 
         with self._lock:
