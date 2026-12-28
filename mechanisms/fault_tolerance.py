@@ -53,8 +53,10 @@ class FailureDetector:
         }
 
         # Detection and recovery measurements
+         # Detection and recovery measurements
         self._failure_times = {}
         self._recovery_times = {}
+        self._failure_last_seen = {}
 
     # ------------------------------------------------
     # PUBLIC API
@@ -174,95 +176,105 @@ class FailureDetector:
         while True:
 
             with self._lock:
-
                 if not self._running:
                     break
 
-            start_time = time.monotonic()
+        start_time = time.monotonic()
 
-            timeout = self._get_rto(peer)
+        timeout = self._get_rto(peer)
 
-            reply = self.node.peers.call(
-                peer,
-                "Heartbeat",
-                pb.HeartbeatRequest(
-                    sender=self.node.id
-                ),
-                timeout=timeout
-            )
+        reply = self.node.peers.call(
+            peer,
+            "Heartbeat",
+            pb.HeartbeatRequest(
+                sender=self.node.id
+            ),
+            timeout=timeout
+        )
 
-            now = time.monotonic()
+        now = time.monotonic()
 
-            if reply is not None:
+        if reply is not None:
 
-                # Calculate heartbeat response time
-                rtt = now - start_time
+            rtt = now - start_time
+            self._update_rto(peer, rtt)
 
-                # Update adaptive timeout
-                self._update_rto(peer, rtt)
+            callback_list = None
 
-                callback_list = None
+            with self._lock:
 
-                with self._lock:
+                self._last_seen[peer] = now
 
-                    self._last_seen[peer] = now
+                if peer not in self._alive:
 
-                    if peer not in self._alive:
+                    self._alive.add(peer)
+                    self._recovery_times[peer] = now
 
-                        self._alive.add(peer)
+                    failure_time = self._failure_times.get(peer)
 
-                        self._recovery_times[peer] = now
+                    if failure_time is not None:
 
-                        self.node.log.warning(
-                            "detector: %s is UP again",
-                            peer
-                        )
-
-                        callback_list = list(self._up_cbs)
-
-                if callback_list is not None:
-
-                    self._fire(callback_list, peer)
-
-            else:
-
-                callback_list = None
-
-                with self._lock:
-
-                    # Adaptive failure timeout
-                    failure_timeout = max(
-                        config.FAILURE_TIMEOUT,
-                        3 * self._rto[peer]
-                    )
-
-                    silent_time = (
-                        now - self._last_seen[peer]
-                    )
-
-                    if (
-                        peer in self._alive
-                        and silent_time > failure_timeout
-                    ):
-
-                        self._alive.discard(peer)
-
-                        self._failure_times[peer] = now
+                        recovery_duration = now - failure_time
 
                         self.node.log.warning(
-                            "detector: %s is DOWN "
-                            "(silent for %.2fs)",
+                            "detector: %s is UP again "
+                            "(recovery time: %.3fs)",
                             peer,
-                            silent_time
+                            recovery_duration
                         )
 
-                        callback_list = list(self._down_cbs)
+                    callback_list = list(self._up_cbs)
 
-                if callback_list is not None:
+            if callback_list is not None:
+                self._fire(callback_list, peer)
 
-                    self._fire(callback_list, peer)
+        else:
 
-            time.sleep(config.HEARTBEAT_INTERVAL)
+            callback_list = None
+
+            with self._lock:
+
+                failure_timeout = max(
+                    config.FAILURE_TIMEOUT,
+                    3 * self._rto[peer]
+                )
+
+                silent_time = now - self._last_seen[peer]
+
+                if (
+                    peer in self._alive
+                    and silent_time > failure_timeout
+                ):
+
+                    self._alive.discard(peer)
+
+                    self._failure_times[peer] = now
+                    self._failure_last_seen[peer] = self._last_seen[peer]
+
+                    detection_time = (
+                        now - self._failure_last_seen[peer]
+                    )
+
+                    self.node.log.warning(
+                        "detector: %s failure detected "
+                        "(detection time: %.3fs)",
+                        peer,
+                        detection_time
+                    )
+
+                    self.node.log.warning(
+                        "detector: %s is DOWN "
+                        "(silent for %.2fs)",
+                        peer,
+                        silent_time
+                    )
+
+                    callback_list = list(self._down_cbs)
+
+            if callback_list is not None:
+                self._fire(callback_list, peer)
+
+        time.sleep(config.HEARTBEAT_INTERVAL)
 
     # ------------------------------------------------
     # PERFORMANCE MEASUREMENTS
@@ -270,16 +282,15 @@ class FailureDetector:
 
     def get_detection_time(self, peer):
 
-        with self._lock:
+     with self._lock:
 
-            failure_time = self._failure_times.get(peer)
+        failure_time = self._failure_times.get(peer)
+        last_seen = self._failure_last_seen.get(peer)
 
-            last_seen = self._last_seen.get(peer)
+        if failure_time is None or last_seen is None:
+            return None
 
-            if failure_time is None or last_seen is None:
-                return None
-
-            return failure_time - last_seen
+        return failure_time - last_seen
 
     def get_recovery_time(self, peer):
 
