@@ -122,13 +122,22 @@ class Replication:
     def handle_replicate(self, req, sender):
         entry = req.entry
         with self._lock:
+            stale_tail = (entry.index == len(self._log) + 1 and self._log
+                          and self._log[-1].term < entry.term)
+            if stale_tail:             # our last entries may be from an old leader
+                self._catch_up(sender)
             if entry.index <= len(self._log):
                 old = self._log[entry.index - 1]
                 if old.message_id == entry.message_id and old.term == entry.term:
                     return pb.ReplicateReply(ok=True, last_index=len(self._log))
                 if entry.term < old.term:    # sender is an old leader
                     return pb.ReplicateReply(ok=False, last_index=len(self._log))
-                self._remove_from(entry.index)
+                self._catch_up(sender)           # repairs earlier entries too
+                if entry.index <= len(self._log):
+                    old = self._log[entry.index - 1]
+                    if old.message_id == entry.message_id and old.term == entry.term:
+                        return pb.ReplicateReply(ok=True, last_index=len(self._log))
+                    self._remove_from(entry.index)
             if entry.index > len(self._log) + 1:                    # gap -> catch up
                 self.node.log.warning("gap: have %d, got %d -> syncing from %s",
                                       len(self._log), entry.index, sender)
@@ -142,10 +151,14 @@ class Replication:
         if not source:
             return
         reply = self.node.peers.call(
-            source, "SyncLog", pb.SyncRequest(from_index=len(self._log) + 1))
+            source, "SyncLog", pb.SyncRequest(from_index=self.commit_index + 1))
         if reply is None:
             return
         for e in reply.entries:
+            if e.index <= len(self._log):
+                old = self._log[e.index - 1]
+                if old.message_id != e.message_id or old.term != e.term:
+                    self._remove_from(e.index)   # differs from the leader
             if e.index == len(self._log) + 1:
                 self._append(e)
         self.node.log.info("caught up to index %d", len(self._log))

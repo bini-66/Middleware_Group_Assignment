@@ -19,6 +19,7 @@ class ReplicationTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()     # empty folder for each test
         self.addCleanup(folder.cleanup)
         self.node = SimpleNamespace(data_dir=folder.name, log=logging.getLogger("test"))
+        self.node.peers = SimpleNamespace(call=lambda *args: None)   # no network
         self.replication = Replication(self.node)
 
     def save(self, entry):
@@ -40,6 +41,15 @@ class ReplicationTest(unittest.TestCase):
         self.save(message(2, 1, "wrong"))
         self.assertTrue(self.save(message(2, 2, "right")).ok)
         self.assertEqual(self.texts(), ["one", "right"])
+
+    def test_old_leader_entries_are_repaired(self):
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "old"))          # never reached a majority
+        leader = [message(1, 1, "one"), message(2, 2, "new"), message(3, 2, "next")]
+        self.node.peers = SimpleNamespace(call=lambda peer, method, req:
+            pb.SyncReply(entries=leader[req.from_index - 1:]))
+        self.assertTrue(self.save(leader[2]).ok)
+        self.assertEqual(self.texts(), ["one", "new", "next"])
 
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
