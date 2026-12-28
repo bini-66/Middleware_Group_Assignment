@@ -72,6 +72,14 @@ class ReplicationTest(unittest.TestCase):
         self.replication.set_commit(1)
         self.assertFalse(self.save(message(1, 2, "other")).ok)
         self.assertEqual(self.texts(), ["one"])
+
+    def test_sync_cannot_replace_committed_message(self):
+        self.save(message(1, 1, "one"))
+        self.replication.set_commit(1)
+        bad = pb.SyncReply(entries=[message(1, 2, "other")])   # wrong on purpose
+        self.node.peers = SimpleNamespace(call=lambda *args: bad)
+        self.save(message(3, 2, "later"))                      # gap, so it syncs
+        self.assertEqual(self.texts(), ["one"])
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)

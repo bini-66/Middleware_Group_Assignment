@@ -157,6 +157,8 @@ class Replication:
         if reply is None:
             return
         for e in reply.entries:
+            if e.index <= self.commit_index:     # never touch committed
+                continue
             if e.index <= len(self._log):
                 old = self._log[e.index - 1]
                 if old.message_id != e.message_id or old.term != e.term:
