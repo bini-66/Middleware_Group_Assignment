@@ -50,6 +50,13 @@ class FoundationTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail("timed out while waiting")
 
+    def current_leader(self):
+        for n in self.procs:
+            s = fault.status(n)
+            if s and s.role == "leader":
+                return n
+        self.fail("no leader")
+
     def leader_sees(self, node):
         for n in self.procs:
             s = fault.status(n)
@@ -87,14 +94,18 @@ class FoundationTest(unittest.TestCase):
         self.assertTrue(alice.send("after restart").ok)
         self.wait_until(lambda: self.log_len("node3") == 6)
 
-        # 4. partition the leader away from both followers: no quorum -> write fails
-        fault.main(["partition", "node1", "node2,node3"])
-        time.sleep(2.8)
-        stuck = ChatClient("bob"); stuck.hint = "node1"
-        self.addCleanup(stuck._logfile.close)
+        # 4. partition the CURRENT leader from both followers: no quorum -> write fails
         import client.client_config as cc
-        cc.MAX_ATTEMPTS = 2
+        self.addCleanup(setattr, cc, "MAX_ATTEMPTS", cc.MAX_ATTEMPTS)
+        old = self.current_leader()
+        others = [n for n in self.procs if n != old]
+        fault.main(["partition", old, ",".join(others)])
+        time.sleep(2.8)
+        stuck = ChatClient("bob"); stuck.hint = old
+        self.addCleanup(stuck._logfile.close)
+        cc.MAX_ATTEMPTS = 1                  # only ever ask the cut-off leader
         self.assertIsNone(stuck.send("should not commit"))
+        self.assertNotIn("should not commit", [e.text for e in stuck.read(old)])
 
         # 5. heal: writes work again
         fault.main(["heal"])
