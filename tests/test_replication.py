@@ -80,6 +80,30 @@ class ReplicationTest(unittest.TestCase):
         self.node.peers = SimpleNamespace(call=lambda *args: bad)
         self.save(message(3, 2, "later"))                      # gap, so it syncs
         self.assertEqual(self.texts(), ["one"])
+
+    def leader_with_followers(self, saved):
+        reply = pb.ReplicateReply(ok=saved)          # do the followers save it?
+        self.node.peers = SimpleNamespace(call=lambda *args: reply)
+        self.node.id = "node1"
+        self.node.peer_ids = ["node2", "node3"]
+        self.node.detector = SimpleNamespace(is_alive=lambda p: True, on_up=lambda cb: None)
+        self.node.consensus = SimpleNamespace(is_leader=lambda: True, term=1)
+        self.node.clock = SimpleNamespace(tick=lambda: 1)
+        self.node.now = lambda: 0.0
+
+    def test_no_majority_is_not_committed(self):
+        self.leader_with_followers(saved=False)
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
+        self.assertEqual(self.replication.client_write(request).error, "NO_QUORUM")
+        self.assertEqual(self.replication.commit_index, 0)
+
+    def test_retry_after_restart_is_saved_once(self):
+        self.leader_with_followers(saved=True)
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
+        self.replication.client_write(request)
+        restarted = Replication(self.node)
+        restarted.client_write(request)              # same message ID again
+        self.assertEqual(restarted.last_index, 1)
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
