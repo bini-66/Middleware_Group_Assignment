@@ -1,4 +1,4 @@
-from platform import node
+
 import threading
 import os
 from google.protobuf import json_format
@@ -130,6 +130,8 @@ class Replication:
                 old = self._log[entry.index - 1]
                 if old.message_id == entry.message_id and old.term == entry.term:
                     return pb.ReplicateReply(ok=True, last_index=len(self._log))
+                if entry.index <= self.commit_index:    # never replace committed
+                    return pb.ReplicateReply(ok=False, last_index=len(self._log))
                 if entry.term < old.term:    # sender is an old leader
                     return pb.ReplicateReply(ok=False, last_index=len(self._log))
                 self._catch_up(sender)           # repairs earlier entries too

@@ -51,6 +51,27 @@ class ReplicationTest(unittest.TestCase):
         self.assertTrue(self.save(leader[2]).ok)
         self.assertEqual(self.texts(), ["one", "new", "next"])
 
+    def test_retry_is_saved_only_once(self):
+        ok = pb.ReplicateReply(ok=True)                    # pretend node2 saves it
+        self.node.peers = SimpleNamespace(call=lambda *args: ok)
+        self.node.id = "node1"
+        self.node.peer_ids = ["node2"]
+        self.node.detector = SimpleNamespace(is_alive=lambda peer: True, on_up=lambda cb: None)
+        self.node.consensus = SimpleNamespace(is_leader=lambda: True, term=1)
+        self.node.clock = SimpleNamespace(tick=lambda: 1)
+        self.node.now = lambda: 0.0
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
+        first = self.replication.client_write(request)
+        second = self.replication.client_write(request)    # same message ID again
+        self.assertTrue(first.ok and second.ok)
+        self.assertEqual(first.index, second.index)
+        self.assertEqual(self.texts(), ["hi"])
+
+    def test_committed_message_is_not_replaced(self):
+        self.save(message(1, 1, "one"))
+        self.replication.set_commit(1)
+        self.assertFalse(self.save(message(1, 2, "other")).ok)
+        self.assertEqual(self.texts(), ["one"])
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
