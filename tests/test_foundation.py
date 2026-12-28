@@ -36,6 +36,7 @@ class FoundationTest(unittest.TestCase):
     def tearDownClass(cls):
         for p in cls.procs.values():
             p.kill()
+            p.wait()
 
     def log_len(self, node):
         s = fault.status(node)
@@ -58,6 +59,7 @@ class FoundationTest(unittest.TestCase):
 
     def test_end_to_end(self):
         alice = ChatClient("alice")
+        self.addCleanup(alice._logfile.close)
 
         # 1. a client that starts at a follower is redirected to the leader
         alice.hint = "node3"
@@ -89,6 +91,7 @@ class FoundationTest(unittest.TestCase):
         fault.main(["partition", "node1", "node2,node3"])
         time.sleep(2.8)
         stuck = ChatClient("bob"); stuck.hint = "node1"
+        self.addCleanup(stuck._logfile.close)
         import client.client_config as cc
         cc.MAX_ATTEMPTS = 2
         self.assertIsNone(stuck.send("should not commit"))
