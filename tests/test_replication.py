@@ -151,6 +151,54 @@ class ReplicationTest(unittest.TestCase):
         restarted = Replication(self.node)                 # no manual commit here
         self.assertEqual([e.text for e in restarted.read()], ["one"])
 
+
+        
+    def test_shorter_follower_rejects_when_it_cannot_sync(self):
+        self.node.consensus = SimpleNamespace(term=1)
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+        request = pb.ReplicateRequest(entry=message(4, 1, "four"), leader_term=1,
+                                      prev_log_index=3, prev_log_term=1)
+        self.assertFalse(self.replication.handle_replicate(request, "node2").ok)
+        self.assertEqual(self.replication.last_index, 2)      # nothing added
+
+    def test_shorter_follower_catches_up_before_appending(self):
+        self.node.consensus = SimpleNamespace(term=1)
+
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+
+        leader_log = [
+            message(1, 1, "one"),
+            message(2, 1, "two"),
+            message(3, 1, "three")
+        ]
+
+        self.node.peers = SimpleNamespace(
+            call=lambda peer, method, req:
+                pb.SyncReply(
+                    entries=leader_log[req.from_index - 1:]
+                ) if method == "SyncLog" else None
+        )
+
+        request = pb.ReplicateRequest(
+            entry=message(4, 1, "four"),
+            leader_term=1,
+            prev_log_index=3,
+            prev_log_term=1
+        )
+
+        reply = self.replication.handle_replicate(request, "node2")
+
+        self.assertTrue(reply.ok)
+        self.assertEqual(self.replication.last_index, 4)
+
+        self.replication.set_commit(4)
+        self.assertEqual(
+            [e.text for e in self.replication.read()],
+            ["one", "two", "three", "four"]
+        )
+        
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
