@@ -20,10 +20,18 @@ class Replication:
         path = os.path.join(node.data_dir, "log.jsonl")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                for line in f:
+                lines = f.readlines()
+            for number, line in enumerate(lines, 1):
+                try:
                     entry = json_format.Parse(line, pb.LogEntry())
-                    self._log.append(entry)
-                    self._seen[entry.message_id] = entry.index
+                except json_format.ParseError:
+                    if number < len(lines):
+                        raise                      # damage in the middle: stop
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.writelines(lines[:-1])   # drop the half-written last line
+                    break
+                self._log.append(entry)
+                self._seen[entry.message_id] = entry.index
 
         self._commit_path = os.path.join(node.data_dir, "commit.txt")
         if os.path.exists(self._commit_path):
@@ -106,6 +114,9 @@ class Replication:
         with self._lock:
             if entry.term == n.consensus.term:
                 self.set_commit(entry.index)
+            if self.commit_index < entry.index:      # old-term entry, not committed
+                return pb.ChatReply(ok=False, error="NO_QUORUM", leader_id=n.id,
+                                    index=entry.index)
         n.log.info("write #%d '%s: %s' acks=%d lamport=%d",
                    entry.index, entry.sender, entry.text, acks, entry.lamport)
         return pb.ChatReply(ok=True, leader_id=n.id, index=entry.index, lamport=entry.lamport)
