@@ -13,16 +13,39 @@ The project combines four mechanisms, one per group member:
 | 3 | Fault tolerance | `mechanisms/fault_tolerance.py` |
 | 4 | Replication and consistency | `mechanisms/replication.py` |
 
-> Members / index numbers / roles / video link: *(fill in before submission)*
+## Team
 
-## Project status
+| Member name | Index number | Email | Role |
+| --- | --- | --- | --- |
+|  |  |  | 1. Time and ordering |
+|  |  |  | 2. Consensus |
+|  |  |  | 3. Fault tolerance |
+|  |  |  | 4. Replication and consistency |
 
-**Foundation: done.** Shared gRPC contract, threaded node, config, logging, client,
-fault injection, Docker environment, smoke test.
+Video link: *(add before submission)*
 
-**The four mechanisms are starter versions** - see [What is a placeholder](#what-is-a-placeholder-vs-done).
-In particular **consensus is a placeholder: `node1` is always the leader**, so killing
-`node1` stops writes until Role 2 implements real election.
+## What the system does
+
+* **Time and ordering:** Lamport clocks stamp events and are restored from the saved log
+  after a restart. Chat messages are shown in the leader's log order. Physical clock
+  skew can be injected for demonstrations; clocks are not synchronised.
+* **Consensus:** randomised election timeouts, persisted term and vote, one vote per
+  term, leader heartbeats and automatic failover.
+* **Fault tolerance:** heartbeat failure detector with adaptive timeouts, down/up
+  callbacks, and detection and recovery timing.
+* **Replication and consistency:** a write returns OK only when its entry is committed
+  by a majority. Reads return committed messages only (a follower may be slightly
+  behind). The log and commit index are saved to disk, retries are not duplicated,
+  returning nodes catch up, and a new leader commits leftover entries with a no-op.
+
+This is a Raft-inspired design, not the full Raft protocol: entries are sent with
+`Replicate`/`SyncLog`, while `AppendEntries` is used for heartbeats and commit information.
+
+## Known limitations
+
+* `NO_QUORUM` means "not confirmed". The message may still be committed later.
+* Damaged storage files are not fully validated (only a half-written last log line is dropped).
+* A majority must be reachable for writes: 2 of 3 nodes.
 
 ## Quick start
 
@@ -58,14 +81,32 @@ python -m tools.cluster down
 Works on Windows, macOS and Linux. **Use either A or B, not both at once** - they use
 the same host ports (50051-50053).
 
-### Smoke test
+### Tests
+
+Stop any running cluster first (same ports).
 
 ```sh
-python -m unittest tests.test_foundation -v
+python -m unittest discover -s tests -v     # all tests
+python -m unittest tests.test_foundation -v # end-to-end smoke test only
 ```
 
-Boots a real 3-node cluster and checks redirect, replication, crash, catch-up,
-partition and heal. Stop any running cluster first (same ports).
+### Measurements
+
+```sh
+python -m tools.measure                     # replication: lost, duplicates, order, write time
+python -m tests.benchmark_lamport           # Lamport clock cost
+python -m tests.benchmark_rpc_overhead      # needs a running cluster
+```
+
+### Web dashboard
+
+With the cluster running, start the API in a second terminal:
+
+```sh
+python -m uvicorn web.backend.main:app --port 8000
+```
+
+Then open `web/frontend/index.html` in a browser.
 
 ## Chat client
 
@@ -130,25 +171,14 @@ group, then run `python -m tools.gen_proto` and commit the generated
 | Role 1 | `node.clock.tick()`, `.update(ts)`, `.time`; `node.now()` (skewable wall clock) | everyone (stamping is automatic in `rpc.py`) |
 | Role 2 | `consensus.is_leader()`, `.leader_id`, `.term`, `.role`, `handle_request_vote`, `handle_append_entries` | Role 4 (writes only on leader), Role 3 (status) |
 | Role 3 | `detector.is_alive(p)`, `.alive_peers()`, `.on_down(cb)`, `.on_up(cb)` | Role 2 (trigger election), Role 4 (skip dead peers) |
-| Role 4 | `replication.client_write()`, `.read()`, `.handle_replicate()`, `.handle_sync()`, `.last_index` | clients, Role 2 (log up-to-date check), Role 3 (rejoin) |
+| Role 4 | `replication.client_write()`, `.read()`, `.handle_replicate()`, `.handle_sync()`, `.last_index`, `.commit_index`, `.set_commit()`, `.confirm_prefix()`, `.on_leader()` | clients, Role 2 (log up-to-date check), Role 3 (rejoin) |
 
-### What is a placeholder vs. done
-
-| Area | State | Owner's job |
-| --- | --- | --- |
-| gRPC contract, config, fault injection, logging, client, Docker | **done** | extend only if needed |
-| Lamport clock | working starter | vector clocks / clock sync, ordering under skew, overhead measurements |
-| Consensus | **placeholder: static leader `node1`** | real election + log agreement, one leader per term, no lost commits |
-| Failure detector | working starter (fixed timeout) | tuning, failover, recovery, measure detection/failover time |
-| Replication | majority-committed writes, log and commit index saved in `DATA_DIR`, committed-only reads, conflict replacement, automatic catch-up | measured results (write time, lost/duplicate messages, partition), full repair of older log differences |
-
-### Findings so far (use in the report)
+### Findings
 
 * gRPC's default reconnect backoff grows to minutes, so a restarted node looked dead to
-  its peers. It is capped at 500 ms in `middleware/rpc.py` (affects Role 3's recovery times).
-* A write that misses a majority is reported as `NO_QUORUM` and is not committed then.
-  It stays in the leader's log and can still be committed later, so clients should
-  treat `NO_QUORUM` as "not confirmed".
+  its peers. It is capped at 500 ms in `middleware/rpc.py`.
+* A network-partition measurement showed an old leader keeping an unaccepted entry. It
+  now repairs its uncommitted entries from the current leader.
 
 ### Configuration
 
@@ -314,7 +344,7 @@ git merge origin/dev
 | Client says nodes unreachable | Check `python -m tools.fault status`; client/tools use `localhost:5005N`. |
 | `ModuleNotFoundError: middleware` | Run commands from the repository root with `python -m ...`. |
 | Protobuf version error on import | Reinstall pinned versions (`pip install -r requirements.txt`) and run `python -m tools.gen_proto`. |
-| Writes fail after killing `node1` | Expected for now: consensus is a static-leader placeholder (Role 2). |
+| `NO_QUORUM` or `NOT_LEADER` | Check that at least 2 nodes are up; a new leader takes a few seconds. |
 
 ## Documentation
 
