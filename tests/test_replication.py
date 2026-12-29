@@ -104,6 +104,21 @@ class ReplicationTest(unittest.TestCase):
         restarted = Replication(self.node)
         restarted.client_write(request)              # same message ID again
         self.assertEqual(restarted.last_index, 1)
+
+    def test_old_term_retry_is_not_reported_ok(self):
+        self.save(message(1, 1, "abc"))                    # saved, never committed
+        self.leader_with_followers(saved=True)
+        self.node.consensus.term = 2                       # now in a newer term
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="abc")
+        self.assertFalse(self.replication.client_write(request).ok)
+
+    def test_half_written_line_is_dropped(self):
+        self.save(message(1, 1, "one"))
+        with open(self.node.data_dir + "/log.jsonl", "a") as f:
+            f.write('{"index": "2", "te')                  # crash while writing
+        self.assertEqual(self.texts(), ["one"])
+        self.save(message(2, 1, "two"))
+        self.assertEqual(self.texts(), ["one", "two"])
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
