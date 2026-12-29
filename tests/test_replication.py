@@ -104,10 +104,107 @@ class ReplicationTest(unittest.TestCase):
         restarted = Replication(self.node)
         restarted.client_write(request)              # same message ID again
         self.assertEqual(restarted.last_index, 1)
+
+    def test_old_term_retry_is_not_reported_ok(self):
+        self.save(message(1, 1, "abc"))                    # saved, never committed
+        self.leader_with_followers(saved=True)
+        self.node.consensus.term = 2                       # now in a newer term
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="abc")
+        self.assertFalse(self.replication.client_write(request).ok)
+
+    def test_half_written_line_is_dropped(self):
+        self.save(message(1, 1, "one"))
+        with open(self.node.data_dir + "/log.jsonl", "a") as f:
+            f.write('{"index": "2", "te')                  # crash while writing
+        self.assertEqual(self.texts(), ["one"])
+        self.save(message(2, 1, "two"))
+        self.assertEqual(self.texts(), ["one", "two"])
+    def test_new_leader_commits_old_entries(self):
+        self.save(message(1, 1, "one"))                    # saved, not yet committed
+        self.leader_with_followers(saved=True)
+        self.node.consensus.term = 2
+        self.replication._commit_old_entries(2)
+        self.assertEqual(self.replication.commit_index, 2)
+        self.assertEqual([e.text for e in self.replication.read()], ["one"])  # no-op hidden
+
+    def test_old_leader_is_rejected(self):
+        self.node.consensus = SimpleNamespace(term=3)
+        request = pb.ReplicateRequest(entry=message(1, 1, "old"), leader_term=1)
+        self.assertFalse(self.replication.handle_replicate(request, "node2").ok)
+        self.assertEqual(self.replication.last_index, 0)
+
+    def test_replaced_message_is_not_reported_ok(self):
+        self.leader_with_followers(saved=True)
+        def new_leader_takes_over(entry):          # happens during replication
+            self.node.consensus.term = 2
+            self.replication._remove_from(entry.index)
+            self.save(message(1, 2, "other"))
+            self.replication.set_commit(1)
+            return 2
+        self.replication._push = new_leader_takes_over
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
+        self.assertFalse(self.replication.client_write(request).ok)
+    def test_commit_index_survives_restart(self):
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+        self.replication.set_commit(1)                     # only the first one
+        restarted = Replication(self.node)                 # no manual commit here
+        self.assertEqual([e.text for e in restarted.read()], ["one"])
+
+
+        
+    def test_shorter_follower_rejects_when_it_cannot_sync(self):
+        self.node.consensus = SimpleNamespace(term=1)
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+        request = pb.ReplicateRequest(entry=message(4, 1, "four"), leader_term=1,
+                                      prev_log_index=3, prev_log_term=1)
+        self.assertFalse(self.replication.handle_replicate(request, "node2").ok)
+        self.assertEqual(self.replication.last_index, 2)      # nothing added
+
+    def test_shorter_follower_catches_up_before_appending(self):
+        self.node.consensus = SimpleNamespace(term=1)
+
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+
+        leader_log = [
+            message(1, 1, "one"),
+            message(2, 1, "two"),
+            message(3, 1, "three")
+        ]
+
+        self.node.peers = SimpleNamespace(
+            call=lambda peer, method, req:
+                pb.SyncReply(
+                    entries=leader_log[req.from_index - 1:]
+                ) if method == "SyncLog" else None
+        )
+
+        request = pb.ReplicateRequest(
+            entry=message(4, 1, "four"),
+            leader_term=1,
+            prev_log_index=3,
+            prev_log_term=1
+        )
+
+        reply = self.replication.handle_replicate(request, "node2")
+
+        self.assertTrue(reply.ok)
+        self.assertEqual(self.replication.last_index, 4)
+
+        self.replication.set_commit(4)
+        self.assertEqual(
+            [e.text for e in self.replication.read()],
+            ["one", "two", "three", "four"]
+        )
+        
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
         self.assertEqual(self.replication.commit_index, 1)
+
+
 
 
 if __name__ == "__main__":
