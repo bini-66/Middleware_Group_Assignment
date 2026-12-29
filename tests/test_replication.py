@@ -210,6 +210,7 @@ class ReplicationTest(unittest.TestCase):
             peers=SimpleNamespace(call=lambda peer, method, req:
                                   self.replication.handle_sync(req, "node2"))))
         a_sent, release_a = threading.Event(), threading.Event()
+        
 
         def network(peer, method, req):
             if req.entry.text == "A":              # delay the first message
@@ -234,6 +235,8 @@ class ReplicationTest(unittest.TestCase):
         self.assertTrue(replies[0].ok)             # A's own reply
         self.assertEqual(self.replication.commit_index, 2)
         self.assertEqual([e.text for e in self.replication.read()], ["A", "B"])
+        follower.set_commit(2)
+        self.assertEqual([e.text for e in follower.read()], ["A", "B"])
 
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
