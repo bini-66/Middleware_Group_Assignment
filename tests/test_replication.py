@@ -144,11 +144,19 @@ class ReplicationTest(unittest.TestCase):
         self.replication._push = new_leader_takes_over
         request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
         self.assertFalse(self.replication.client_write(request).ok)
-        
+    def test_commit_index_survives_restart(self):
+        self.save(message(1, 1, "one"))
+        self.save(message(2, 1, "two"))
+        self.replication.set_commit(1)                     # only the first one
+        restarted = Replication(self.node)                 # no manual commit here
+        self.assertEqual([e.text for e in restarted.read()], ["one"])
+
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
         self.assertEqual(self.replication.commit_index, 1)
+
+
 
 
 if __name__ == "__main__":
