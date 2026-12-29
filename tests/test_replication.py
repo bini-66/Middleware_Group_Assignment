@@ -221,7 +221,8 @@ class ReplicationTest(unittest.TestCase):
         def write(text):
             return self.replication.client_write(
                 pb.ChatRequest(message_id=text, sender="alice", text=text))
-        first = threading.Thread(target=write, args=("A",))
+        replies = []
+        first = threading.Thread(target=lambda: replies.append(write("A")))
         first.start()
         self.assertTrue(a_sent.wait(5))
         self.assertTrue(write("B").ok)             # B finishes before A
@@ -230,6 +231,9 @@ class ReplicationTest(unittest.TestCase):
         self.assertEqual(follower.last_index, 2)   # follower really has A and B
         release_a.set()
         first.join()
+        self.assertTrue(replies[0].ok)             # A's own reply
+        self.assertEqual(self.replication.commit_index, 2)
+        self.assertEqual([e.text for e in self.replication.read()], ["A", "B"])
 
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
