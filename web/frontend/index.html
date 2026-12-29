@@ -1,0 +1,218 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Middleware | Cluster Dashboard</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">M</div>
+            <div>
+                <h2>Middleware</h2>
+                <span>Distributed Chat System</span>
+            </div>
+        </div>
+
+        <div class="nav-label">MAIN MENU</div>
+
+        <nav>
+            <a href="#" class="nav-link active">
+                <span>▦</span> Dashboard
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>☏</span> Group Chat
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>▣</span> Node Monitor
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>⟳</span> Replication
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>◷</span> Clock & Ordering
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>⚠</span> Fault Simulation
+            </a>
+
+            <a href="#" class="nav-link">
+                <span>⌘</span> System Logs
+            </a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <span class="connection-dot"></span>
+            Middleware Cluster
+            <small>3-node configuration</small>
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+
+        <header class="topbar">
+
+            <div>
+                <h1>Cluster Dashboard</h1>
+                <p>Monitor your distributed middleware system</p>
+            </div>
+
+            <div class="top-actions">
+                <span class="live-indicator">
+                    <span class="connection-dot"></span>
+                    LIVE MONITORING
+                </span>
+
+                <button id="refreshBtn" class="refresh-btn">
+                    ↻ Refresh
+                </button>
+            </div>
+
+        </header>
+
+
+        <!-- SYSTEM STATUS -->
+        <section class="section-heading">
+            <div>
+                <h2>System Overview</h2>
+                <p>Current cluster performance and availability</p>
+            </div>
+
+            <span id="lastUpdated">Waiting for data...</span>
+        </section>
+
+
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Total Nodes</span>
+                    <span class="stat-icon">▣</span>
+                </div>
+
+                <h2 id="totalNodes">--</h2>
+                <p>Configured nodes</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Online Nodes</span>
+                    <span class="stat-icon green">●</span>
+                </div>
+
+                <h2 id="onlineNodes">--</h2>
+                <p>Currently responding</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Offline Nodes</span>
+                    <span class="stat-icon red">●</span>
+                </div>
+
+                <h2 id="offlineNodes">--</h2>
+                <p>Currently unreachable</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Leader Node</span>
+                    <span class="stat-icon blue">♛</span>
+                </div>
+
+                <h2 id="leaderNode">--</h2>
+                <p>Current cluster leader</p>
+            </div>
+
+        </section>
+
+
+        <!-- NODE MONITOR -->
+        <section class="content-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Cluster Nodes</h2>
+                    <p>Live status of distributed nodes</p>
+                </div>
+
+                <span class="section-tag">3 NODES</span>
+            </div>
+
+            <div id="nodeContainer" class="node-grid">
+
+                <div class="loading">
+                    Loading node information...
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <!-- REPLICATION OVERVIEW -->
+        <section class="content-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Replication Overview</h2>
+                    <p>Log entries stored across the cluster</p>
+                </div>
+            </div>
+
+            <div id="replicationContainer" class="replication-grid">
+                <div class="replication-card">
+                    <span>Node 1 Log Entries</span>
+                    <h2 id="logNode1">--</h2>
+                </div>
+
+                <div class="replication-card">
+                    <span>Node 2 Log Entries</span>
+                    <h2 id="logNode2">--</h2>
+                </div>
+
+                <div class="replication-card">
+                    <span>Node 3 Log Entries</span>
+                    <h2 id="logNode3">--</h2>
+                </div>
+            </div>
+
+        </section>
+
+
+        <footer>
+            Distributed Middleware System
+            <span>Powered by Python & gRPC</span>
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="js/dashboard.js"></script>
+
+</body>
+</html>
