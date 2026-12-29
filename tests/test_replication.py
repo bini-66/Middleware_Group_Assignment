@@ -119,6 +119,20 @@ class ReplicationTest(unittest.TestCase):
         self.assertEqual(self.texts(), ["one"])
         self.save(message(2, 1, "two"))
         self.assertEqual(self.texts(), ["one", "two"])
+    def test_new_leader_commits_old_entries(self):
+        self.save(message(1, 1, "one"))                    # saved, not yet committed
+        self.leader_with_followers(saved=True)
+        self.node.consensus.term = 2
+        self.replication._commit_old_entries(2)
+        self.assertEqual(self.replication.commit_index, 2)
+        self.assertEqual([e.text for e in self.replication.read()], ["one"])  # no-op hidden
+
+    def test_old_leader_is_rejected(self):
+        self.node.consensus = SimpleNamespace(term=3)
+        request = pb.ReplicateRequest(entry=message(1, 1, "old"), leader_term=1)
+        self.assertFalse(self.replication.handle_replicate(request, "node2").ok)
+        self.assertEqual(self.replication.last_index, 0)
+        
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)
