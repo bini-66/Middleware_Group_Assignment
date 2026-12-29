@@ -3,6 +3,7 @@ Run from the repo root:   python -m unittest tests.test_replication -v
 """
 import logging
 import tempfile
+import threading
 import unittest
 from types import SimpleNamespace
 
@@ -199,6 +200,37 @@ class ReplicationTest(unittest.TestCase):
             ["one", "two", "three", "four"]
         )
         
+    def test_later_write_finishing_first_is_safe(self):
+        self.leader_with_followers(saved=True)
+        self.node.peer_ids = ["node2"]
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        follower = Replication(SimpleNamespace(
+            data_dir=folder.name, log=self.node.log, consensus=self.node.consensus,
+            peers=SimpleNamespace(call=lambda peer, method, req:
+                                  self.replication.handle_sync(req, "node2"))))
+        a_sent, release_a = threading.Event(), threading.Event()
+
+        def network(peer, method, req):
+            if req.entry.text == "A":              # delay the first message
+                a_sent.set()
+                release_a.wait(5)
+            return follower.handle_replicate(req, "node1")
+        self.node.peers = SimpleNamespace(call=network)
+
+        def write(text):
+            return self.replication.client_write(
+                pb.ChatRequest(message_id=text, sender="alice", text=text))
+        first = threading.Thread(target=write, args=("A",))
+        first.start()
+        self.assertTrue(a_sent.wait(5))
+        self.assertTrue(write("B").ok)             # B finishes before A
+        self.assertEqual(self.replication.commit_index, 2)
+        self.assertEqual([e.text for e in follower.read(1)], [])   # not told yet
+        self.assertEqual(follower.last_index, 2)   # follower really has A and B
+        release_a.set()
+        first.join()
+
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))
         self.replication.set_commit(10)

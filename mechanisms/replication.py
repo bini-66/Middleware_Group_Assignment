@@ -176,7 +176,11 @@ class Replication:
             if entry.index == len(self._log) + 1:
                 self._append(entry)
                 return pb.ReplicateReply(ok=True, last_index=len(self._log))
-            return pb.ReplicateReply(ok=False, last_index=len(self._log))
+                        # catching up may already have brought this entry
+            saved = (entry.index <= len(self._log)
+                     and self._log[entry.index - 1].message_id == entry.message_id
+                     and self._log[entry.index - 1].term == entry.term)
+            return pb.ReplicateReply(ok=saved, last_index=len(self._log))
 
     def _catch_up(self, source):
         if not source:
