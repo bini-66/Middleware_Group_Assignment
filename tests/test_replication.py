@@ -132,6 +132,18 @@ class ReplicationTest(unittest.TestCase):
         request = pb.ReplicateRequest(entry=message(1, 1, "old"), leader_term=1)
         self.assertFalse(self.replication.handle_replicate(request, "node2").ok)
         self.assertEqual(self.replication.last_index, 0)
+
+    def test_replaced_message_is_not_reported_ok(self):
+        self.leader_with_followers(saved=True)
+        def new_leader_takes_over(entry):          # happens during replication
+            self.node.consensus.term = 2
+            self.replication._remove_from(entry.index)
+            self.save(message(1, 2, "other"))
+            self.replication.set_commit(1)
+            return 2
+        self.replication._push = new_leader_takes_over
+        request = pb.ChatRequest(message_id="abc", sender="alice", text="hi")
+        self.assertFalse(self.replication.client_write(request).ok)
         
     def test_commit_stops_at_last_message(self):
         self.save(message(1, 1, "one"))

@@ -114,7 +114,8 @@ class Replication:
         with self._lock:
             if entry.term == n.consensus.term:
                 self.set_commit(entry.index)
-            if self.commit_index < entry.index:      # old-term entry, not committed
+            if (self.commit_index < entry.index       # not committed, or replaced
+                    or self._log[entry.index - 1].message_id != entry.message_id):
                 return pb.ChatReply(ok=False, error="NO_QUORUM", leader_id=n.id,
                                     index=entry.index)
         n.log.info("write #%d '%s: %s' acks=%d lamport=%d",
