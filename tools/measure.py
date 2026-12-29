@@ -135,11 +135,242 @@ def run(title, scenario):
         print(f"write time (ms):          average {sum(times) / len(times):.1f}, "
               f"slowest {max(times):.1f}")
 
+def wait_for(check, label):
+    deadline = time.monotonic() + 15
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.05)
+    raise RuntimeError(
+        f"Timed out waiting for {label}"
+    )
+
+def agreement(nodes):
+
+    states = [
+        fault.status(n)
+        for n in nodes
+    ]
+
+    if None in states:
+        return None
+
+    leaders = [
+        s for s in states
+        if s.role == "leader"
+    ]
+
+    if len(leaders) != 1:
+        return None
+
+    key = (
+        leaders[0].node_id,
+        leaders[0].term
+    )
+
+    if all(
+        (s.leader_id, s.term) == key
+        for s in states
+    ):
+        return key
+
+def measure_consensus():
+
+    folder = tempfile.mkdtemp(dir=TMP) #tmp storage for this experiment
+
+    client = QuietClient("consensus")
+
+    times = []
+
+    expected = []
+
+    def write_and_check(nodes, target, text):
+
+        client.hint = target
+
+        reply = client.send(text)
+
+        if not reply or reply.index != len(expected) + 1:
+            raise RuntimeError(
+                f"Write failed or wrong index: {text}"
+            )
+
+        log = client.read(target)
+
+        if (
+            not log
+            or log[:-1] != expected
+            or log[-1].text != text
+        ):
+            raise RuntimeError(
+                f"Unexpected committed log: {text}"
+            )
+
+        expected.append(log[-1])
+
+        wait_for(
+            lambda: all(
+                client.read(n) == expected
+                for n in nodes
+            ),
+            "matching committed logs"
+        )
+
+    try:
+
+        began = time.perf_counter()
+
+        for n in NODES:
+            start(n, folder)
+
+        first = wait_for(
+            lambda: agreement(NODES),
+            "initial leader"
+        )
+
+        print(
+            f"Startup to agreement: "
+            f"{time.perf_counter() - began:.3f} s"
+        )
+
+        fault.apply(
+            "node2",
+            clock_offset=5
+        )
+
+        for _ in range(20):
+
+            time.sleep(0.2)
+
+            if agreement(NODES) != first:
+                raise RuntimeError(
+                    "Lost agreement during clock skew"
+                )
+
+        fault.apply(
+            "node2",
+            clock_offset=0
+        )
+
+        print("Clock skew passed")
+
+        for trial in range(1, 6):
+
+            old, term = wait_for(
+                lambda: agreement(NODES),
+                "leader"
+            )
+
+            live = [
+                n for n in NODES
+                if n != old
+            ]
+
+            write_and_check(
+                NODES,
+                old,
+                f"before-{trial}"
+            )
+
+            stop(old)
+
+            began = time.perf_counter()
+
+            new, next_term = wait_for(
+                lambda: agreement(live),
+                "replacement"
+            )
+
+            elapsed = time.perf_counter() - began
+
+            if (
+                next_term <= term
+                or client.read(new) != expected
+            ):
+                raise RuntimeError(
+                    "Invalid term or changed committed history"
+                )
+
+            times.append(elapsed)
+
+            write_and_check(
+                live,
+                new,
+                f"after-{trial}"
+            )
+
+            wait_for(
+                lambda: all(
+                    (s := fault.status(n)) is not None
+                    and old not in s.alive_peers
+                    for n in live
+                ),
+                "failure detection"
+            )
+
+            start(old, folder)
+
+            wait_for(
+                lambda: agreement(NODES) == (new, next_term),
+                "rejoin"
+            )
+
+            wait_for(
+                lambda: all(
+                    client.read(n) == expected
+                    for n in NODES
+                ),
+                "catch-up"
+            )
+
+            print(
+                f"{trial}: {old}/{term} -> "
+                f"{new}/{next_term}, "
+                f"{elapsed:.3f} s, "
+                f"{len(expected)} entries agree"
+            )
+
+        print(
+            f"Mean {sum(times)/len(times):.3f} s, "
+            f"min {min(times):.3f} s, "
+            f"max {max(times):.3f} s"
+        )
+
+    finally:
+
+        client._logfile.close()
+
+        for n in list(procs):
+            stop(n)
+
 
 if __name__ == "__main__":
+
     if any(fault.status(n) for n in NODES):
-        sys.exit("Nodes are already running. Run: python -m tools.cluster down")
+        sys.exit(
+            "Nodes are already running. "
+            "Run: python -m tools.cluster down"
+        )
+
+    # Consensus evaluation
+    if sys.argv[1:] == ["consensus"]:
+
+        measure_consensus()
+
+        sys.exit(0)
+
+    # Replication evaluation
     run("Normal sending", normal)
+
     run("Two clients at once", two_clients)
-    run("Leader stopped while sending", leader_crash)
-    run("Network split, then fixed", partition)
+
+    run(
+        "Leader stopped while sending",
+        leader_crash
+    )
+
+    run(
+        "Network split, then fixed",
+        partition
+    )
