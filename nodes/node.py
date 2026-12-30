@@ -107,7 +107,8 @@ class NodeServicer(pb_grpc.NodeServicer):
             leader_id=n.consensus.leader_id or "", log_length=n.replication.last_index,
             lamport=n.clock.time, alive_peers=n.detector.alive_peers(),
             drop_rate=f.drop_rate, delay_ms=f.delay_ms, blocked=sorted(f.blocked),
-            clock_offset=f.clock_offset, wall_time=n.now())
+            clock_offset=f.clock_offset, wall_time=n.now(),
+            commit_index=n.replication.commit_index)
 
 
 def setup_logging(node_id):

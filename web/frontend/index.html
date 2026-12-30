@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="en">
 
@@ -29,33 +28,8 @@
         <div class="nav-label">MAIN MENU</div>
 
         <nav>
-            <a href="#" class="nav-link active">
-                <span>▦</span> Dashboard
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>☏</span> Group Chat
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>▣</span> Node Monitor
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>⟳</span> Replication
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>◷</span> Clock & Ordering
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>⚠</span> Fault Simulation
-            </a>
-
-            <a href="#" class="nav-link">
-                <span>⌘</span> System Logs
-            </a>
+            <a href="index.html" class="nav-link active"><span>▦</span> Dashboard</a>
+            <a href="chat.html" class="nav-link"><span>☏</span> Group Chat</a>
         </nav>
 
         <div class="sidebar-bottom">
@@ -78,9 +52,9 @@
             </div>
 
             <div class="top-actions">
-                <span class="live-indicator">
+                <span class="live-indicator" id="liveIndicator">
                     <span class="connection-dot"></span>
-                    LIVE MONITORING
+                    <span id="liveText">CONNECTING</span>
                 </span>
 
                 <button id="refreshBtn" class="refresh-btn">
@@ -179,29 +153,25 @@
             <div class="section-heading">
                 <div>
                     <h2>Replication Overview</h2>
-                    <p>Log entries stored across the cluster</p>
+                    <p>Committed and total log entries on each node</p>
                 </div>
             </div>
 
-            <div id="replicationContainer" class="replication-grid">
-                <div class="replication-card">
-                    <span>Node 1 Log Entries</span>
-                    <h2 id="logNode1">--</h2>
-                </div>
-
-                <div class="replication-card">
-                    <span>Node 2 Log Entries</span>
-                    <h2 id="logNode2">--</h2>
-                </div>
-
-                <div class="replication-card">
-                    <span>Node 3 Log Entries</span>
-                    <h2 id="logNode3">--</h2>
-                </div>
-            </div>
+            <div id="replicationContainer" class="replication-grid"></div>
 
         </section>
 
+
+        <section class="content-section">
+            <div class="section-heading">
+                <div>
+                    <h2>System Logs</h2>
+                    <p>Latest lines from each node</p>
+                </div>
+                <select id="logNode" aria-label="Node log"><option>node1</option><option>node2</option><option>node3</option></select>
+            </div>
+            <pre id="logBox" class="log-box">Waiting for logs</pre>
+        </section>
 
         <footer>
             Distributed Middleware System

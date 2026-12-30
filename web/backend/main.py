@@ -1,8 +1,12 @@
+import os
+from collections import deque
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException, Query
+from pydantic import BaseModel, Field
 from fastapi.middleware.cors import CORSMiddleware
 import grpc
 
+from client.chat_client import ChatClient
 from middleware import config
 from middleware import node_pb2 as pb
 from middleware import node_pb2_grpc as pb_grpc
@@ -39,6 +43,11 @@ def get_node_status(node_id, address):
             "lamport": response.lamport,
             "alive_peers": list(response.alive_peers),
             "clock_offset": response.clock_offset,
+            "commit_index": response.commit_index,
+            "wall_time": response.wall_time,
+            "drop_rate": response.drop_rate,
+            "delay_ms": response.delay_ms,
+            "blocked": list(response.blocked),
         }
 
         channel.close()
@@ -88,3 +97,68 @@ def cluster_status():
         "offline_nodes": len(nodes) - online,
         "nodes": nodes
     }
+
+
+# ---- group chat: each user goes through the same ChatClient as the CLI ----
+clients = {}
+read_counts = {}
+NAME = r"^[A-Za-z0-9_-]{1,20}$"    # the name becomes part of a log file name
+
+
+def client_for(name):
+    if name not in clients:
+        clients[name] = ChatClient(name)
+    return clients[name]
+
+
+class Message(BaseModel):
+    name: str = Field(pattern=NAME)
+    text: str = Field(min_length=1, max_length=500)
+    message_id: str = Field(min_length=8, max_length=40)
+
+
+@app.post("/api/chat/send")
+def send_message(msg: Message):
+    reply = client_for(msg.name).send(msg.text, msg.message_id)
+    return {"ok": reply is not None}
+
+
+@app.get("/api/chat/messages")
+def messages(name: str = Query(pattern=NAME), node: str = "auto"):
+    if node == "auto":
+        # the online node that has committed the most
+        online = [n for n in cluster_status()["nodes"] if n["status"] == "ONLINE"]
+        if not online:
+            raise HTTPException(503, "No node is reachable")
+        node = max(online, key=lambda n: n["commit_index"])["node_id"]
+    if node not in config.HOST_NODES:
+        raise HTTPException(404, "Unknown node")
+
+    client = client_for(name)
+    try:
+        reply = client._stub(node).ReadMessages(pb.ReadRequest(from_index=1), timeout=1.0)
+    except grpc.RpcError as e:
+        client._log(op="READ", target=node, result="ERROR", detail=e.code().name)
+        raise HTTPException(503, f"{node} is not reachable")
+
+    # log a read only when what this user sees changes
+    if read_counts.get((name, node)) != len(reply.entries):
+        read_counts[(name, node)] = len(reply.entries)
+        client._log(op="READ", target=node, result="OK", count=len(reply.entries))
+
+    return {"node": node, "messages": [
+        {"index": e.index, "sender": e.sender, "text": e.text, "lamport": e.lamport}
+        for e in reply.entries if e.sender    # skip the leader's empty no-op entries
+    ]}
+
+
+@app.get("/api/logs/{node}")
+def node_log(node: str):
+    if node not in config.HOST_NODES:
+        raise HTTPException(404, "Unknown node")
+    path = os.path.join(config.LOG_DIR, f"{node}.log")
+    if not os.path.exists(path):
+        return {"lines": []}
+    with open(path, encoding="utf-8", errors="replace") as f:
+        return {"lines": [line.rstrip() for line in deque(
+            (x for x in f if "detector:" not in x or "RTT=" not in x), maxlen=20)]}

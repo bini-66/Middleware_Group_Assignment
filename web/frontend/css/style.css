@@ -1,4 +1,3 @@
-
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 :root {
@@ -386,3 +385,55 @@ footer {
         flex-direction: column;
     }
 }
+
+.faults, .role { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.faults:not(:empty) { margin-bottom: 18px; }
+.fault { font-size: 11px; padding: 4px 8px; border-radius: 4px; color: #ffd27a; background: #463a1f; text-transform: none; letter-spacing: 0; }
+.disconnected .stats-grid, .disconnected .node-grid, .disconnected .replication-grid { opacity: .4; filter: grayscale(1); }
+.disconnected #liveIndicator, .disconnected #liveIndicator .connection-dot { color: var(--red); }
+.disconnected #liveIndicator .connection-dot { background: var(--red); box-shadow: none; }
+:root { color-scheme: dark; }
+.log-box { max-height: 320px; overflow: auto; padding: 14px; border: 1px solid var(--border); border-radius: 8px; font-size: 12px; }
+#logNode { background: transparent; color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+
+/* GROUP CHAT */
+.chat-page .app { height: 100vh; height: 100dvh; min-height: 480px; }
+.chat-page .main-content { display: flex; flex-direction: column; }
+.chat-page .topbar { margin-bottom: 25px; }
+.back-link { display: none; text-decoration: none; font-size: 13px; }
+.chat-card { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.chat-toolbar, .chat-compose { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; padding: 16px 22px; }
+.chat-toolbar { border-bottom: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+.chat-compose { border-top: 1px solid var(--border); }
+.chat-card input, .chat-card select { font: inherit; font-size: 13px; color: var(--text); background: var(--background); border: 1px solid var(--border); border-radius: 7px; padding: 10px 12px; }
+.chat-card input:focus-visible, .chat-card select:focus-visible, .chat-card button:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+.chat-toolbar label input, .chat-toolbar select { margin-left: 6px; }
+#status { margin-left: auto; }
+#text { flex: 1; min-width: 0; }
+#messages { flex: 1; min-height: 0; overflow-y: auto; padding: 22px; font-size: 14px; }
+.msg { margin-bottom: 12px; padding: 12px 14px; background: var(--sidebar); border: 1px solid var(--border); border-radius: 8px; overflow-wrap: anywhere; }
+.msg small { display: block; color: var(--muted); font-size: 11px; margin-bottom: 5px; }
+
+@media (max-width: 650px) {
+    .back-link { display: inline-block; }
+    #status { margin-left: 0; }
+    .chat-toolbar, .chat-compose { padding: 12px; }
+}
+
+#messages { display: flex; flex-direction: column; align-items: flex-start; }
+.msg { max-width: 75%; flex-shrink: 0; cursor: pointer; border-left: 3px solid hsl(var(--hue) 70% 60%); }
+.msg small { color: hsl(var(--hue) 70% 72%); }
+.msg.mine { align-self: flex-end; background: #203958; }
+.msg[hidden], #jump[hidden], #notice[hidden] { display: none; }
+.msg.fresh { animation: arrive .4s ease-out; }
+@keyframes arrive { from { opacity: 0; transform: translateY(8px); } }
+@media (prefers-reduced-motion: reduce) { .msg.fresh { animation: none; } }
+#jump { align-self: center; margin: 6px; padding: 7px 14px; border: 0; border-radius: 20px; background: var(--primary); color: white; cursor: pointer; }
+#notice { padding: 8px 22px; font-size: 12px; color: #ffd27a; background: #463a1f; }
+.emoji-bar { display: flex; align-items: center; gap: 6px; padding: 8px 22px; border-top: 1px solid var(--border); }
+.emoji-bar button { background: none; border: 0; font-size: 18px; padding: 3px 6px; cursor: pointer; }
+#count { margin-left: auto; font-size: 11px; color: var(--muted); }
+#send:disabled { opacity: .5; cursor: default; }
+
+/* Sidebar stays in place while the page scrolls */
+.sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; flex-shrink: 0; overflow-y: auto; }

@@ -98,4 +98,5 @@ message NodeStatus {
   repeated string alive_peers = 7;
   double drop_rate = 8; int32 delay_ms = 9; repeated string blocked = 10;
   double clock_offset = 11; double wall_time = 12;
+  int64 commit_index = 13;
 }
