@@ -13,29 +13,26 @@ from middleware import node_pb2 as pb
 
 class FailureDetector:
 
+    MAX_RTO = 2.0
+
     def __init__(self, node):
 
         self.node = node
 
         now = time.monotonic()
 
-        # Track the last successful heartbeat from each peer
         self._last_seen = {
             peer: now for peer in node.peer_ids
         }
 
-        # Track alive nodes
         self._alive = set(node.peer_ids)
 
-        # Callback lists
         self._down_cbs = []
         self._up_cbs = []
 
-        # Thread synchronization
         self._lock = threading.Lock()
         self._running = False
 
-        # Adaptive timeout information
         self._srtt = {
             peer: None for peer in node.peer_ids
         }
@@ -52,7 +49,6 @@ class FailureDetector:
             for peer in node.peer_ids
         }
 
-        # Detection and recovery measurements
         self._failure_times = {}
         self._recovery_times = {}
         self._failure_last_seen = {}
@@ -149,25 +145,48 @@ class FailureDetector:
                     + 0.125 * sample
                 )
 
-            # Calculate adaptive retransmission timeout
             new_rto = (
                 self._srtt[peer]
                 + 4 * self._rttvar[peer]
             )
 
-            # Keep timeout within reasonable limits
             self._rto[peer] = max(
                 config.HEARTBEAT_INTERVAL,
-                min(new_rto, 2.0)
+                min(new_rto, self.MAX_RTO)
             )
 
             self.node.log.info(
-            "detector: %s RTT=%.3fs SRTT=%.3fs RTTVAR=%.3fs RTO=%.3fs",
-            peer,
-            sample,
-            self._srtt[peer],
-            self._rttvar[peer],
-            self._rto[peer]
+                "detector: %s RTT=%.3fs SRTT=%.3fs "
+                "RTTVAR=%.3fs RTO=%.3fs",
+                peer,
+                sample,
+                self._srtt[peer],
+                self._rttvar[peer],
+                self._rto[peer]
+            )
+
+    def _backoff_rto(self, peer):
+
+        with self._lock:
+
+            old_rto = self._rto[peer]
+
+            new_rto = min(
+                old_rto * 2,
+                self.MAX_RTO
+            )
+
+            self._rto[peer] = max(
+                config.HEARTBEAT_INTERVAL,
+                new_rto
+            )
+
+            self.node.log.warning(
+                "detector: %s heartbeat timeout; "
+                "increasing RTO from %.3fs to %.3fs",
+                peer,
+                old_rto,
+                self._rto[peer]
             )
 
     def _get_rto(self, peer):
@@ -187,7 +206,6 @@ class FailureDetector:
                 if not self._running:
                     break
 
-            # Send heartbeat to the peer
             start_time = time.monotonic()
 
             timeout = self._get_rto(peer)
@@ -204,7 +222,7 @@ class FailureDetector:
             now = time.monotonic()
 
             # ----------------------------------------
-            # PEER RESPONDED: ALIVE OR RECOVERED
+            # PEER RESPONDED
             # ----------------------------------------
 
             if reply is not None:
@@ -242,10 +260,13 @@ class FailureDetector:
                     self._fire(callback_list, peer)
 
             # ----------------------------------------
-            # PEER DID NOT RESPOND: CHECK FAILURE
+            # HEARTBEAT TIMEOUT
             # ----------------------------------------
 
             else:
+
+                # Increase RTO after a failed heartbeat.
+                self._backoff_rto(peer)
 
                 callback_list = None
 
@@ -266,7 +287,9 @@ class FailureDetector:
                         self._alive.discard(peer)
 
                         self._failure_times[peer] = now
-                        self._failure_last_seen[peer] = self._last_seen[peer]
+                        self._failure_last_seen[peer] = (
+                            self._last_seen[peer]
+                        )
 
                         detection_time = (
                             now - self._failure_last_seen[peer]
@@ -291,7 +314,6 @@ class FailureDetector:
                 if callback_list is not None:
                     self._fire(callback_list, peer)
 
-            # Wait before sending the next heartbeat
             time.sleep(config.HEARTBEAT_INTERVAL)
 
     # ------------------------------------------------
