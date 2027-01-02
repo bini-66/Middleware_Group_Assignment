@@ -191,7 +191,10 @@ class Consensus:
             self.term,
             len(votes)
         )
-
+        # commit entries left over from earlier terms
+        on_leader = getattr(self.node.replication, "on_leader", None)
+        if on_leader:
+            on_leader(self.term)
         return True
        
     @property

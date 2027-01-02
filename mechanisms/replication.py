@@ -1,6 +1,6 @@
-
 import threading
 import os
+import time
 from google.protobuf import json_format
 from concurrent.futures import ThreadPoolExecutor
 
@@ -21,10 +21,18 @@ class Replication:
         path = os.path.join(node.data_dir, "log.jsonl")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
-                for line in f:
+                lines = f.readlines()
+            for number, line in enumerate(lines, 1):
+                try:
                     entry = json_format.Parse(line, pb.LogEntry())
-                    self._log.append(entry)
-                    self._seen[entry.message_id] = entry.index
+                except json_format.ParseError:
+                    if number < len(lines):
+                        raise                      # damage in the middle: stop
+                    with open(path, "w", encoding="utf-8") as f:
+                        f.writelines(lines[:-1])   # drop the half-written last line
+                    break
+                self._log.append(entry)
+                self._seen[entry.message_id] = entry.index
 
         self._commit_path = os.path.join(node.data_dir, "commit.txt")
         if os.path.exists(self._commit_path):
@@ -107,15 +115,28 @@ class Replication:
         with self._lock:
             if entry.term == n.consensus.term:
                 self.set_commit(entry.index)
+            if (self.commit_index < entry.index       # not committed, or replaced
+                    or self._log[entry.index - 1].message_id != entry.message_id):
+                return pb.ChatReply(ok=False, error="NO_QUORUM", leader_id=n.id,
+                                    index=entry.index)
         n.log.info("write #%d '%s: %s' acks=%d lamport=%d",
                    entry.index, entry.sender, entry.text, acks, entry.lamport)
         return pb.ChatReply(ok=True, leader_id=n.id, index=entry.index, lamport=entry.lamport)
 
+    def _request(self, entry):
+        with self._lock:
+            prev = entry.index - 1
+            return pb.ReplicateRequest(
+                entry=entry, leader_term=self.node.consensus.term,
+                prev_log_index=prev,
+                prev_log_term=self._log[prev - 1].term if prev else 0)
+
     def _push(self, entry):
         """Send entry to every peer believed alive; return number of acks."""
+        request = self._request(entry)
         targets = [p for p in self.node.peer_ids if self.node.detector.is_alive(p)]
         replies = self._pool.map(
-            lambda p: self.node.peers.call(p, "Replicate", pb.ReplicateRequest(entry=entry)),
+            lambda p: self.node.peers.call(p, "Replicate", request),
             targets)
         return sum(1 for r in replies if r is not None and r.ok)
 
@@ -123,6 +144,14 @@ class Replication:
     def handle_replicate(self, req, sender):
         entry = req.entry
         with self._lock:
+            if req.leader_term:
+                if req.leader_term < self.node.consensus.term:     # old leader
+                    return pb.ReplicateReply(ok=False, last_index=len(self._log))
+                prev = req.prev_log_index
+                if 0 < prev <= len(self._log) and self._log[prev - 1].term != req.prev_log_term:
+                    self._catch_up(sender)
+                    if prev > len(self._log) or self._log[prev - 1].term != req.prev_log_term:
+                        return pb.ReplicateReply(ok=False, last_index=len(self._log))
             stale_tail = (entry.index == len(self._log) + 1 and self._log
                           and self._log[-1].term < entry.term)
             if stale_tail:             # our last entries may be from an old leader
@@ -148,7 +177,11 @@ class Replication:
             if entry.index == len(self._log) + 1:
                 self._append(entry)
                 return pb.ReplicateReply(ok=True, last_index=len(self._log))
-            return pb.ReplicateReply(ok=False, last_index=len(self._log))
+                        # catching up may already have brought this entry
+            saved = (entry.index <= len(self._log)
+                     and self._log[entry.index - 1].message_id == entry.message_id
+                     and self._log[entry.index - 1].term == entry.term)
+            return pb.ReplicateReply(ok=saved, last_index=len(self._log))
 
     def _catch_up(self, source):
         if not source:
@@ -175,7 +208,8 @@ class Replication:
     #-- reads --
     def read(self, from_index=1):
         with self._lock:
-            return list(self._log[max(from_index - 1, 0):self.commit_index])
+            return [e for e in self._log[max(from_index - 1, 0):self.commit_index]
+                    if not (e.message_id.startswith("noop-") and not e.sender)]
 
     def set_commit(self, leader_commit):
         with self._lock:
@@ -238,6 +272,26 @@ class Replication:
             with self._lock:
                 self._repairing.discard(peer)
 
+    def on_leader(self, term):
+        """Called by consensus when this node wins an election."""
+        threading.Thread(target=self._commit_old_entries, args=(term,), daemon=True).start()
+
+    def _commit_old_entries(self, term):
+        n = self.node
+        with self._lock:
+            if len(self._log) <= self.commit_index:
+                return                               # nothing is waiting
+            entry = pb.LogEntry(index=len(self._log) + 1, term=term,
+                                message_id=f"noop-{term}", lamport=n.clock.tick(),
+                                wall_time=n.now())
+            self._append(entry)
+        while n.consensus.is_leader() and n.consensus.term == term:
+            if 1 + self._push(entry) >= config.MAJORITY:
+                with self._lock:
+                    if n.consensus.term == term:
+                        self.set_commit(entry.index)
+                return
+            time.sleep(0.2)
 
     def _sync_peer(self, peer):
         if not self.node.consensus.is_leader():
@@ -246,7 +300,7 @@ class Replication:
             if not self._log:
                 return
             entry = self._log[-1]
-        self.node.peers.call(peer, "Replicate", pb.ReplicateRequest(entry=entry))
+        self.node.peers.call(peer, "Replicate", self._request(entry))
 
     def _remove_from(self, index):
         del self._log[index - 1:]

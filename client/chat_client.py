@@ -43,9 +43,9 @@ class ChatClient:
             print(line)
             self._logfile.write(line + "\n")
 
-    def send(self, text):
+    def send(self, text, mid=None):
         """Send one message; retries and redirects. Returns the ChatReply or None."""
-        mid = uuid.uuid4().hex[:12]               # same id on every retry => exactly-once
+        mid = mid or uuid.uuid4().hex[:12]           # same id on every retry => exactly-once
         target = self.hint or random.choice(list(cc.SERVERS))
         for attempt in range(1, cc.MAX_ATTEMPTS + 1):
             t0 = time.time()

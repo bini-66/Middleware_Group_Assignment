@@ -1,0 +1,206 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Middleware | Cluster Dashboard</title>
+
+    <link rel="stylesheet" href="css/style.css">
+</head>
+
+<body>
+
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">M</div>
+            <div>
+                <h2>Middleware</h2>
+                <span>Distributed Chat System</span>
+            </div>
+        </div>
+
+        <div class="nav-label">MAIN MENU</div>
+
+        <nav>
+            <a href="index.html" class="nav-link active"><span>▦</span> Dashboard</a>
+            <a href="chat.html" class="nav-link"><span>☏</span> Group Chat</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <span class="connection-dot"></span>
+            Middleware Cluster
+            <small>3-node configuration</small>
+        </div>
+
+    </aside>
+
+
+    <!-- MAIN CONTENT -->
+    <main class="main-content">
+    <!--    <nav class="tabs"><a href="index.html" class="on">Dashboard</a><a href="chat.html">Group Chat</a></nav>-->
+
+        <header class="topbar">
+
+            <div>
+                <h1>Cluster Dashboard</h1>
+                <p>Monitor your distributed middleware system</p>
+            </div>
+
+            <div class="top-actions">
+                <span class="live-indicator" id="liveIndicator">
+                    <span class="connection-dot"></span>
+                    <span id="liveText">CONNECTING</span>
+                </span>
+
+                <button id="refreshBtn" class="refresh-btn">
+                    ↻ Refresh
+                </button>
+            </div>
+
+        </header>
+
+
+        <!-- SYSTEM STATUS -->
+        <section class="section-heading">
+            <div>
+                <h2>System Overview</h2>
+                <p>Current cluster performance and availability</p>
+            </div>
+
+            <span id="lastUpdated">Waiting for data...</span>
+        </section>
+
+
+        <section class="stats-grid">
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Total Nodes</span>
+                    <span class="stat-icon">▣</span>
+                </div>
+
+                <h2 id="totalNodes">--</h2>
+                <p>Configured nodes</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Online Nodes</span>
+                    <span class="stat-icon green">●</span>
+                </div>
+
+                <h2 id="onlineNodes">--</h2>
+                <p>Currently responding</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Offline Nodes</span>
+                    <span class="stat-icon red">●</span>
+                </div>
+
+                <h2 id="offlineNodes">--</h2>
+                <p>Currently unreachable</p>
+            </div>
+
+
+            <div class="stat-card">
+                <div class="stat-top">
+                    <span>Leader Node</span>
+                    <span class="stat-icon blue">♛</span>
+                </div>
+
+                <h2 id="leaderNode">--</h2>
+                <p>Current cluster leader</p>
+            </div>
+
+        </section>
+
+
+        <!-- NODE MONITOR -->
+        <section class="content-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Cluster Nodes</h2>
+                    <p>Live status of distributed nodes</p>
+                </div>
+
+                <span class="section-tag">3 NODES</span>
+            </div>
+
+            <div id="nodeContainer" class="node-grid">
+
+                <div class="loading">
+                    Loading node information...
+                </div>
+
+            </div>
+
+        </section>
+
+
+        <section class="content-section">
+            <div class="section-heading"><div><h2>Demo Controls</h2>
+                <p>Stop a node or cut it off from the others</p></div></div>
+            <div class="controls">
+                <select id="target" aria-label="Node"><option>node1</option><option>node2</option><option>node3</option></select>
+                <button class="refresh-btn" data-action="kill">Stop node</button>
+                <button class="refresh-btn" data-action="start">Start node</button>
+                <button class="refresh-btn" data-action="split">Split network</button>
+                <button class="refresh-btn" data-action="heal">Heal network</button>
+                <span id="controlResult" role="status"></span>
+            </div>
+            <p id="metrics">Web chat: no data yet</p>
+            <h3>Recent changes</h3>
+            <ul id="events"><li>No changes yet</li></ul>
+        </section>
+
+
+        <!-- REPLICATION OVERVIEW -->
+        <section class="content-section">
+
+            <div class="section-heading">
+                <div>
+                    <h2>Replication Overview</h2>
+                    <p>Committed and total log entries on each node</p>
+                </div>
+            </div>
+
+            <div id="replicationContainer" class="replication-grid"></div>
+
+        </section>
+
+
+        <section class="content-section">
+            <div class="section-heading">
+                <div>
+                    <h2>System Logs</h2>
+                    <p>Latest lines from each node</p>
+                </div>
+                <select id="logNode" aria-label="Node log"><option>node1</option><option>node2</option><option>node3</option></select>
+            </div>
+            <pre id="logBox" class="log-box">Waiting for logs</pre>
+        </section>
+
+        <footer>
+            Distributed Middleware System
+            <span>Powered by Python & gRPC</span>
+        </footer>
+
+    </main>
+
+</div>
+
+<script src="js/dashboard.js"></script>
+
+</body>
+</html>

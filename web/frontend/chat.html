@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Middleware | Group Chat</title>
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="chat-page">
+<div class="app">
+
+    <!-- SIDEBAR -->
+    <aside class="sidebar">
+
+        <div class="brand">
+            <div class="brand-icon">M</div>
+            <div>
+                <h2>Middleware</h2>
+                <span>Distributed Chat System</span>
+            </div>
+        </div>
+
+        <div class="nav-label">MAIN MENU</div>
+
+        <nav>
+            <a href="index.html" class="nav-link"><span>▦</span> Dashboard</a>
+            <a href="chat.html" class="nav-link active"><span>☏</span> Group Chat</a>
+        </nav>
+
+        <div class="sidebar-bottom">
+            <span class="connection-dot"></span>
+            Middleware Cluster
+            <small>3-node configuration</small>
+        </div>
+
+    </aside>
+
+
+    <main class="main-content">
+       <!-- <nav class="tabs"><a href="index.html">Dashboard</a><a href="chat.html" class="on">Group Chat</a></nav>-->
+        <header class="topbar">
+            <div>
+                <h1>Group Chat</h1>
+                <p>Send messages through your distributed middleware system</p>
+            </div>
+            <a href="index.html" class="refresh-btn back-link">Back to dashboard</a>
+        </header>
+
+        <section class="chat-card">
+            <div class="chat-toolbar">
+                <label>Name <input id="name" maxlength="20" value="alice"></label>
+                <label>Read from <select id="node">
+                    <option value="auto">Automatic</option><option>node1</option><option>node2</option><option>node3</option>
+                </select></label>
+                <input id="search" type="search" placeholder="Search messages" aria-label="Search messages">
+                <div id="status" role="status">Connecting</div>
+            </div>
+            <div id="messages"></div>
+            <button id="jump" type="button" hidden></button>
+            <div id="notice" role="alert" hidden></div>
+            <div class="emoji-bar">
+                <button type="button">👍</button><button type="button">😂</button><button type="button">🎉</button><button type="button">❤️</button><button type="button">👋</button>
+                <span id="count">0/500</span>
+            </div>
+            <div class="chat-compose">
+                <input id="text" maxlength="500" placeholder="Type a message" aria-label="Message">
+                <button id="send" class="refresh-btn">Send</button>
+            </div>
+        </section>
+    </main>
+</div>
+<script src="js/chat.js"></script>
+</body>
+</html>

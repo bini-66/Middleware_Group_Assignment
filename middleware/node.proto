@@ -70,7 +70,12 @@ message HeartbeatRequest { string sender = 1; }
 message HeartbeatReply   { string node_id = 1; string role = 2; int64 term = 3; }
 
 // ---------- Role 4: replication ----------
-message ReplicateRequest { LogEntry entry = 1; }
+message ReplicateRequest {
+  LogEntry entry          = 1;
+  int64    leader_term    = 2;  // sender's current term
+  int64    prev_log_index = 3;  // the entry just before `entry`
+  int64    prev_log_term  = 4;
+}
 message ReplicateReply   { bool ok = 1; int64 last_index = 2; }
 message SyncRequest      { int64 from_index = 1; }   // "send me everything from here"
 message SyncReply        { repeated LogEntry entries = 1; }
@@ -93,4 +98,5 @@ message NodeStatus {
   repeated string alive_peers = 7;
   double drop_rate = 8; int32 delay_ms = 9; repeated string blocked = 10;
   double clock_offset = 11; double wall_time = 12;
+  int64 commit_index = 13;
 }
