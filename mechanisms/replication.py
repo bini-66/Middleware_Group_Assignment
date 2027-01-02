@@ -16,7 +16,8 @@ class Replication:
         self._seen = {} 
         self.commit_index = 0          
         self._pool = ThreadPoolExecutor(max_workers=16)
-        
+        self._repairing = set()
+
         path = os.path.join(node.data_dir, "log.jsonl")
         if os.path.exists(path):
             with open(path, encoding="utf-8") as f:
@@ -225,6 +226,51 @@ class Replication:
     def max_lamport(self):
         with self._lock:
             return max((e.lamport for e in self._log), default=0)
+
+    def request_repair(self, peer, term):
+        """Schedule background recovery for a lagging follower."""
+
+        with self._lock:
+            if peer in self._repairing:
+                return
+
+            self._repairing.add(peer)
+
+        self._pool.submit(
+            self._repair_peer,
+            peer,
+            term
+        )
+
+    def _repair_peer(self, peer, term):
+        """Send the latest entry to trigger follower synchronization."""
+
+        try:
+            with self._lock:
+
+                if not self._log:
+                    return
+
+                req = self._request(self._log[-1])
+
+            c = self.node.consensus
+
+            if c.is_leader() and c.term == term == req.leader_term:
+                self.node.peers.call(
+                    peer,
+                    "Replicate",
+                    req
+                )
+
+        except Exception:
+            self.node.log.exception(
+                "Repair failed for %s",
+                peer
+            )
+
+        finally:
+            with self._lock:
+                self._repairing.discard(peer)
 
     def on_leader(self, term):
         """Called by consensus when this node wins an election."""

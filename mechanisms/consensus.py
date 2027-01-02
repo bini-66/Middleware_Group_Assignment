@@ -425,6 +425,21 @@ class Consensus:
                 if reply.term > self.term:
                     self._become_follower(reply.term)
                     return
+
+                # Ignore replies from an outdated leadership round
+                if (
+                    self._stop.is_set()
+                    or not self.is_leader()
+                    or self.term != request.term
+                ):
+                    return
+
+            # Request background recovery outside the consensus lock
+            if reply.term == request.term and not reply.success:
+                self.node.replication.request_repair(
+                    peer,
+                    request.term
+                )
                 
     def handle_append_entries(self, req, sender):
 
