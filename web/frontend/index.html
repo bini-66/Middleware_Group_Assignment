@@ -43,6 +43,7 @@
 
     <!-- MAIN CONTENT -->
     <main class="main-content">
+    <!--    <nav class="tabs"><a href="index.html" class="on">Dashboard</a><a href="chat.html">Group Chat</a></nav>-->
 
         <header class="topbar">
 
@@ -144,6 +145,23 @@
 
             </div>
 
+        </section>
+
+
+        <section class="content-section">
+            <div class="section-heading"><div><h2>Demo Controls</h2>
+                <p>Stop a node or cut it off from the others</p></div></div>
+            <div class="controls">
+                <select id="target" aria-label="Node"><option>node1</option><option>node2</option><option>node3</option></select>
+                <button class="refresh-btn" data-action="kill">Stop node</button>
+                <button class="refresh-btn" data-action="start">Start node</button>
+                <button class="refresh-btn" data-action="split">Split network</button>
+                <button class="refresh-btn" data-action="heal">Heal network</button>
+                <span id="controlResult" role="status"></span>
+            </div>
+            <p id="metrics">Web chat: no data yet</p>
+            <h3>Recent changes</h3>
+            <ul id="events"><li>No changes yet</li></ul>
         </section>
 
 

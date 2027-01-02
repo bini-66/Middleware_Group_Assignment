@@ -1,4 +1,7 @@
 import os
+import subprocess
+import sys
+import time
 from collections import deque
 
 from fastapi import FastAPI, HTTPException, Query
@@ -119,7 +122,13 @@ class Message(BaseModel):
 
 @app.post("/api/chat/send")
 def send_message(msg: Message):
+    began = time.perf_counter()
     reply = client_for(msg.name).send(msg.text, msg.message_id)
+    if reply is None:
+        metrics["failed"] += 1
+    else:
+        metrics["sent"] += 1
+        metrics["times"].append((time.perf_counter() - began) * 1000)
     return {"ok": reply is not None}
 
 
@@ -162,3 +171,34 @@ def node_log(node: str):
     with open(path, encoding="utf-8", errors="replace") as f:
         return {"lines": [line.rstrip() for line in deque(
             (x for x in f if "detector:" not in x or "RTT=" not in x), maxlen=20)]}
+
+
+# ---- measurements for messages sent from the web chat ----
+metrics = {"sent": 0, "failed": 0, "times": deque(maxlen=200)}
+
+
+@app.get("/api/metrics")
+def get_metrics():
+    times = metrics["times"]
+    return {"sent": metrics["sent"], "failed": metrics["failed"],
+            "average_ms": round(sum(times) / len(times), 1) if times else None}
+
+
+# ---- demo controls (local demo only) ----
+class Control(BaseModel):
+    action: str = Field(pattern="^(kill|start|split|heal)$")
+    node: str = Field(default="node1", pattern="^node[0-9]$")
+
+
+@app.post("/api/control")
+def control(c: Control):
+    if c.node not in config.HOST_NODES:
+        raise HTTPException(404, "Unknown node")
+    others = ",".join(n for n in config.HOST_NODES if n != c.node)
+    command = {"kill": ["tools.cluster", "kill", c.node],
+               "start": ["tools.cluster", "start", c.node],
+               "split": ["tools.fault", "partition", c.node, others],
+               "heal": ["tools.fault", "heal"]}[c.action]
+    result = subprocess.run([sys.executable, "-m", *command], timeout=30,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return {"ok": result.returncode == 0}

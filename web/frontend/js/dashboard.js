@@ -143,6 +143,7 @@ async function loadDashboard() {
                 </div>`;
             }).join("");
 
+        noteChanges(data.nodes);
         setConnected(true);
 
         // Update last refreshed time
@@ -191,7 +192,15 @@ async function loadLog() {
     try {
         const res = await fetch(new URL("/api/logs/" + node, API_URL));
         if (!res.ok) throw new Error();
-        box.textContent = (await res.json()).lines.join("\n") || "No log lines yet";
+        const lines = (await res.json()).lines;
+        box.replaceChildren(...lines.map(text => {
+            const row = document.createElement("div");
+            row.textContent = text;
+            if (/DOWN|quorum|ERROR/.test(text)) row.className = "log-bad";
+            else if (/Elected|UP again|caught up/.test(text)) row.className = "log-good";
+            return row;
+        }));
+        if (!lines.length) box.textContent = "No log lines yet";
     } catch {
         box.textContent = "Cannot load the log";
     }
@@ -199,3 +208,51 @@ async function loadLog() {
 document.getElementById("logNode").addEventListener("change", loadLog);
 loadLog();
 setInterval(loadLog, 3000);
+
+const previous = {};
+const events = [];
+function noteChanges(nodes) {
+    for (const n of nodes) {
+        const now = n.status === "ONLINE" ? n.role.toLowerCase() : "offline";
+        if (previous[n.node_id] && previous[n.node_id] !== now) {
+            const what = now === "offline" ? "went offline"
+                : previous[n.node_id] === "offline" ? `came back as ${now}` : `became ${now}`;
+            events.unshift(`${new Date().toLocaleTimeString()}  ${n.node_id} ${what}`);
+        }
+        previous[n.node_id] = now;
+    }
+    if (events.length) {
+        document.getElementById("events").replaceChildren(...events.slice(0, 6).map(text => {
+            const item = document.createElement("li");
+            item.textContent = text;
+            return item;
+        }));
+    }
+}
+
+document.querySelectorAll("[data-action]").forEach(button => button.addEventListener("click", async () => {
+    const out = document.getElementById("controlResult");
+    const body = { action: button.dataset.action, node: document.getElementById("target").value };
+    button.disabled = true;
+    out.textContent = "Working...";
+    try {
+        const res = await fetch(new URL("/api/control", API_URL), {
+            method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body)
+        });
+        out.textContent = res.ok && (await res.json()).ok ? "Done" : "That did not work";
+    } catch {
+        out.textContent = "Cannot reach the web server";
+    }
+    button.disabled = false;
+    loadDashboard();
+}));
+
+async function loadMetrics() {
+    try {
+        const m = await (await fetch(new URL("/api/metrics", API_URL))).json();
+        document.getElementById("metrics").textContent =
+            `Web chat: ${m.sent} sent, ${m.failed} not confirmed, average write ${m.average_ms ?? "--"} ms`;
+    } catch { /* the header already shows that we are disconnected */ }
+}
+loadMetrics();
+setInterval(loadMetrics, 3000);

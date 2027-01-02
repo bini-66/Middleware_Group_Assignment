@@ -437,3 +437,18 @@ footer {
 
 /* Sidebar stays in place while the page scrolls */
 .sidebar { position: sticky; top: 0; align-self: flex-start; height: 100vh; height: 100dvh; flex-shrink: 0; overflow-y: auto; }
+
+/* tabs, fixed menu, demo controls */
+.sidebar { position: sticky; top: 0; height: 100vh; height: 100dvh; align-self: flex-start; flex-shrink: 0; }
+.tabs { display: flex; gap: 6px; margin-bottom: 20px; border-bottom: 1px solid var(--border); }
+.tabs a { padding: 10px 18px; color: var(--muted); text-decoration: none; border-bottom: 3px solid transparent; }
+.tabs a.on { color: inherit; border-bottom-color: #4389ee; }
+.controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 12px 0; }
+#target { background: transparent; color: inherit; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+#events { margin: 8px 0 0 18px; color: var(--muted); }
+.log-bad { color: #f16b6b; }
+.log-good { color: #24c38e; }
+
+.tabs { flex-direction: row; }
+#metrics, .content-section h3 { margin: 16px 0 6px; }
+#metrics { font-size: 14px; color: var(--muted); }
